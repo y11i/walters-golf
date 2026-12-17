@@ -18,7 +18,7 @@ export function phonePower({ peak, puttArc }, ci) {
   if (isPutt(ci) && Number.isFinite(puttArc)) return puttPower(puttArc)
   const base = power(peak, controllerCurve)
   const driverOrIron = ci === 0 || (ci >= 3 && ci <= 8)
-  return driverOrIron ? Math.min(maxPower, Math.round(base * 1.15 * 1e9) / 1e9) : base
+  return driverOrIron ? Math.min(maxPower, Math.round(base * 1.38 * 1e9) / 1e9) : base
 }
 // The vertical component of the screen normal is independent of compass heading.
 export function screenUp(beta, gamma) {

@@ -5,37 +5,36 @@ import { distanceTicks } from './distanceTicks.js'
 
 const contacts = new Map()
 let ctx, master, noise
-let wind, water, hole = 0, mph = 4, nextCall = 0, quietUntil = 0
-// Relative shoreline levels in course order. Bear Creek has a brighter, faster wash.
-const shoreline = [0.013, 0, 0.016, 0, 0.009, 0.006, 0, 0.015, 0.008]
+let nextCall = 0, quietUntil = 0
 
-export function setAmbience(holeIndex, windMph) {
-  hole = holeIndex
-  mph = windMph
-  if (ctx) drift()
-}
-
-function layer(rate, type) {
-  const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain()
-  src.buffer = noise
-  src.playbackRate.value = rate
-  src.loop = true
-  filter.type = type
-  filter.Q.value = 0.65
-  gain.gain.value = 0
-  src.connect(filter).connect(gain).connect(master)
-  src.start(0, Math.random() * noise.duration)
-  return { freq: filter.frequency, level: gain.gain }
-}
-
-function drift() {
+// Slowly changing, overlapping breaths of filtered noise. Each starts
+// at a fresh offset with a different pitch and drifts across the stereo field.
+function breeze() {
   const t = ctx.currentTime
-  const gust = mph * (0.65 + Math.random() * 0.7)
-  wind.freq.setTargetAtTime(275 + 44 * gust, t, 1.1)
-  wind.level.setTargetAtTime(0.018 + 0.0027 * gust, t, 1.1)
-  water.freq.setTargetAtTime((hole === 2 ? 1550 : 690) + 320 * Math.random(), t, 0.6)
-  water.level.setTargetAtTime((shoreline[hole] || 0) * (0.5 + Math.random()), t, 0.6)
+  const air = ctx.createBufferSource()
+  const filter = ctx.createBiquadFilter()
+  const pan = ctx.createStereoPanner()
+  const gain = ctx.createGain()
+  const duration = 7 + Math.random() * 2
+  air.buffer = noise
+  air.playbackRate.value = 0.24 + Math.random() * 0.05
+  filter.type = 'bandpass'
+  filter.Q.value = 0.38
+  filter.frequency.setValueAtTime(350 + Math.random() * 250, t)
+  filter.frequency.linearRampToValueAtTime(650 + Math.random() * 450, t + duration * 0.5)
+  filter.frequency.linearRampToValueAtTime(400, t + duration)
+  const side = Math.random() - 0.5
+  pan.pan.setValueAtTime(side, t)
+  pan.pan.linearRampToValueAtTime(-side, t + duration)
+  gain.gain.setValueAtTime(0, t)
+  gain.gain.linearRampToValueAtTime(0.004 + Math.random() * 0.004, t + duration * 0.45)
+  gain.gain.linearRampToValueAtTime(0, t + duration)
+  air.connect(filter).connect(pan).connect(gain).connect(master)
+  air.start(t, Math.random() * 0.3)
+  air.stop(t + duration)
+  return t + duration * 0.55
 }
+let nextBreeze = 0
 
 function birdsong() {
   const base = 1840 + Math.random() * 920
@@ -63,7 +62,7 @@ function birdsong() {
 
 function landscape() {
   if (!muted && !document.hidden && ctx.state === 'running') {
-    drift()
+    if (ctx.currentTime >= nextBreeze) nextBreeze = breeze()
     if (ctx.currentTime >= Math.max(nextCall, quietUntil)) {
       birdsong()
       nextCall = ctx.currentTime + 12 + Math.random() * 23
@@ -86,8 +85,6 @@ export function unlock() {
   noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
   const data = noise.getChannelData(0)
   for (let i = 0; i < data.length; i++) data[i] = 2 * Math.random() - 1
-  wind = layer(0.82, 'lowpass')
-  water = layer(1.09, 'bandpass')
   nextCall = ctx.currentTime + 3
   landscape()
 }

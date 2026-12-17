@@ -1314,3 +1314,53 @@ table {background: var(--paper); color: var(--ink)}
   .scoreMenu:has(.locker[open]) {justify-self:end; margin-right:4vw; width:min(56vw,570px)}
 }
 .hatPicker small {display:block; max-width:105px; overflow-wrap:anywhere; opacity:.86}
+
+/* Keep the controller invitation beside the course title on the big screen. */
+.titleScreen {justify-content:space-between;gap:4vw}
+.titleCopy h1 {font-size:clamp(52px,8.6vw,150px)}
+.keyboardHint {font-size:16px;margin-top:20px;text-shadow:1px 2px var(--ink)}
+.phoneInvite {
+  width:clamp(265px,26vw,390px); flex:none; text-align:center;
+  background:#0b3034f2; border:3px solid var(--paper); padding:clamp(16px,2vw,30px);
+  box-shadow:0 0 0 3px var(--ink),6px 8px var(--ink);
+}
+.inviteHeading small {
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  font-size:14px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--gold);
+}
+.inviteHeading h2 {font:400 clamp(27px,2.45vw,40px)/1 var(--display);margin:9px 0 0}
+.pairCode {display:block;width:fit-content;margin:16px auto 0}
+.phoneInvite .pairCode svg {width:min(18vw,31vh,252px);height:auto;min-width:166px}
+.phoneInvite p {font-size:clamp(16px,1.28vw,21px);line-height:1.3;margin:14px auto 0;max-width:27ch}
+.phoneInvite b,.phoneInvite a,.scan a,article p a {color:var(--gold)}
+.remote.phoneWelcome {justify-content:center;align-items:center;gap:24px}
+.phoneWelcome h2 {font-size:clamp(34px,9vw,56px);max-width:16ch}
+.phoneWelcome p {max-width:35ch}
+.phoneWelcome button.gold {font:30px var(--display);padding:12px 24px}
+.linkedSeat {color:#99f8b3}
+@media(max-width:760px) and (orientation:portrait) {
+  .titleScreen {flex-direction:column;justify-content:center;gap:3vh;padding:22px 6vw 70px; overflow:auto;justify-content:safe center}
+  .titleCopy {text-align:center}
+  .titleCopy h1 {font-size:14vw;margin:0}
+  .titleCopy p {margin:10px 0}
+  .roundOptions {display:flex;justify-content:center;flex-wrap:wrap;margin-top:18px;gap:8px}
+  .teeOff {font-size:23px;gap:7px;padding:8px}
+  .keyboardHint {font-size:14px;margin-top:10px}
+  .phoneInvite {width:min(345px,100%);padding:14px}
+  .phoneInvite .pairCode svg {width:155px;min-width:0}
+  .titleSettings {bottom:10px}
+}
+@media(max-height:510px) and (orientation:landscape) {
+  .titleScreen {padding:0 4vw;gap:2vw}
+  .titleCopy h1 {font-size:min(8vw,14vh)}
+  .titleCopy p {margin:6px 0}
+  .titleSettings {right:auto;bottom:1%;gap:12px}
+  .titleSettings button,.keyboardHint {font-size:13px}
+  .keyboardHint {margin-top:10px}
+  .phoneInvite {width:35vw;padding:9px}
+  .inviteHeading h2 {font-size:23px;margin:4px 0}
+  .inviteHeading small {display:none}
+  .phoneInvite .pairCode svg {width:min(44vh,27vw);min-width:0}
+  .phoneInvite p {margin-top:7px;font-size:14px}
+  .pairCode {margin-top:8px}
+}

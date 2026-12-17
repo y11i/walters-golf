@@ -489,9 +489,13 @@ test('a gentle takeaway works for putters and regular clubs after a brief setup'
   }
 })
 
-test('phone power increases by 15% only for driver and irons', () => {
+test('driver and iron phone swings reach full power at 851 degrees per second', () => {
   for (const ci of [0, 3, 4, 5, 6, 7, 8]) {
-    assert.equal(phonePower({ peak: 574 }, ci), 0.575)
+    assert.equal(phonePower({ peak: 574 }, ci), 0.69)
+    // 815 degrees per second registered 80% with the original 1.15 multiplier.
+    assert.equal(Math.round(phonePower({ peak: 815 }, ci) * 100), 96)
+    assert.ok(phonePower({ peak: 850 }, ci) < 1)
+    assert.ok(phonePower({ peak: 851 }, ci) >= 1)
     assert.equal(phonePower({ peak: 1190 }, ci), 1.15)
     assert.equal(phonePower({ peak: 1800 }, ci), 1.15)
   }

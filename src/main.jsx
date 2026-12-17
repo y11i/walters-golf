@@ -15,7 +15,7 @@ import { holes, lie, clamp, par, rad, shotWind, pinBearing, pinDistance, placePi
 import { clubs, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
-import { setAmbience, rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
+import { rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
 import { hats, assignHats, chooseHat } from './hatSelection'
 import { recordShot } from './records.js'
 import { contactMs, phoneContactMs, directShot } from './shotTime.js'
@@ -171,7 +171,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function enterCourse(showIntro) {
   panel = showIntro && flyovers && !reducedMotion.matches ? 'intro' : ''
   introStart = null
-  setAmbience(hi, wind[0])
   update()
 }
 function play() {
@@ -406,7 +405,6 @@ function settle() {
     }
   } else {
     wind = shotWind(h)
-    setAmbience(hi, wind[0])
     if (reaction.reward) rewardSound()
     recommend()
     if (!f.penalty && hi === 5 && d() > range(1, surface()) + 3 && d() < 352)
@@ -424,7 +422,6 @@ function settle() {
       if (done) {
         if (f.sink) reaction.tier = celebrationTier(n, h.par)
         wind = shotWind(h)
-        setAmbience(hi, wind[0])
       }
       takeTurn(next)
     }
@@ -463,7 +460,6 @@ let token = '',
   remoteState = {},
   pickingClub = false,
   result = '',
-  qrUrl = '',
   status = '',
   lastLive = 0
 const controller = sensor((o) => {
@@ -499,6 +495,7 @@ function ensureLinks(count) {
     links.push(controllerLink(links.length ? crypto.randomUUID() : room, phone, onLink, receive))
 }
 function onLink(link) {
+  link.motionEnabled = false
   if (link === seat()) {
     armed = false
     token = ''
@@ -508,7 +505,7 @@ function onLink(link) {
       release()
       pickingClub = false
       remoteState = {}
-      if (link.linked) send({ protocol: 3 })
+      if (link.linked) send({ protocol: 3, motionEnabled: enabled })
     }
   }
   update()
@@ -531,6 +528,7 @@ function receive(link, o, now) {
     return
   }
   if (o.protocol !== 3) return
+  if (typeof o.motionEnabled === 'boolean') link.motionEnabled = o.motionEnabled
   if (!link.current) {
     link.current = true
     if (pairing === links.indexOf(link)) {
@@ -596,6 +594,7 @@ async function enable() {
       })
     }
     enabled = true
+    seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
       if (document.hidden || pickingClub || remoteState.waiting || !seat().linked) return
@@ -639,6 +638,31 @@ function ClubChoices({ lie, selected, onPick }) {
 function Phone() {
   const s = remoteState,
     { linked } = seat()
+  if (linked && (s.presentation === 'title' || s.waiting === 'Setting up round')) {
+    return (
+      <section className="remote phoneWelcome">
+        <small>✓ {s.name || 'Phone'} connected</small>
+        <h2>{enabled ? 'Ready to swing' : 'Use your phone as a golf club'}</h2>
+        <p>
+          {err ||
+            (enabled
+              ? 'Clear some space and hold your phone securely, screen up. Swing gently to practice. Hold the pad through impact to take a shot.'
+              : 'Tap Enable motion and allow access so the game can follow your swing.')}
+        </p>
+        {!enabled ? (
+          <button className="gold" onClick={enable}>
+            Enable motion
+          </button>
+        ) : s.waiting ? (
+          <p>{s.waiting === 'Setting up round' ? 'Start the round on the big screen.' : s.waiting}</p>
+        ) : (
+          <button className="gold" onClick={() => send({ action: 'play' })}>
+            {s.done && s.last ? 'View results' : s.hole > 1 || s.n ? 'Continue' : 'Start round'}
+          </button>
+        )}
+      </section>
+    )
+  }
   if (pickingClub) {
     function closeBag() {
       pickingClub = false
@@ -805,21 +829,103 @@ function Phone() {
     </section>
   )
 }
-let qrSvg = ''
-async function pair(index = active) {
-  const link = links[index],
-    source = panel
-  let { origin } = await (await fetch('/pair-config')).json()
-  if (panel !== source || flight || held || armed || link !== links[index] || (!draft && index !== active))
-    return
+function PairCode({ link }) {
+  const [code, setCode] = React.useState(null)
+  const [retry, setRetry] = React.useState(0)
+  React.useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const { origin } = await (await fetch('/pair-config')).json()
+        if (cancelled) return
+        const url = (origin || location.origin) + '/?v=5&remote=' + link.room
+        const qr = qrcode(0, 'M')
+        qr.addData(url)
+        qr.make()
+        link.start()
+        setCode({ url, svg: qr.createSvgTag(5, 20), local: !origin && location.protocol !== 'https:' })
+      } catch {
+        if (!cancelled) setCode({ error: true })
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [link, retry])
+  if (!code) return <p>Getting your code…</p>
+  if (code.error)
+    return (
+      <button
+        onClick={() => {
+          setCode(null)
+          setRetry(retry + 1)
+        }}
+      >
+        Retry pairing
+      </button>
+    )
+  if (code.local)
+    return (
+      <p>
+        For phone motion, open <a href="https://golf.ysc.dev">golf.ysc.dev</a> on this screen and scan the
+        code there.
+        {import.meta.env.DEV && (
+          <>
+            {' '}
+            Or open the <a href="http://127.0.0.1:4173/">local phone build</a>.
+          </>
+        )}
+      </p>
+    )
+  return (
+    <>
+      <a
+        className="pairCode"
+        aria-label="Controller"
+        href={code.url}
+        target="_blank"
+        rel="noreferrer"
+        dangerouslySetInnerHTML={{ __html: code.svg }}
+      />
+      <p>
+        Scan with your phone’s camera, then tap <b>Enable motion</b>.
+      </p>
+    </>
+  )
+}
+function pair(index = active) {
+  if (flight || held || armed) return
   pairing = index
-  link.start()
-  qrUrl = (origin || location.origin) + '/?v=5&remote=' + link.room
-  const code = qrcode(0, 'M')
-  code.addData(qrUrl)
-  code.make()
-  qrSvg = code.createSvgTag(5, 4)
   if (!draft) openPanel('pair')
+}
+function PhoneInvite() {
+  const link = seat()
+  return (
+    <aside className="phoneInvite">
+      <div className="inviteHeading">
+        <small>
+          <Icon name="phone" /> {multi() ? players[active].name : 'Motion controls'}
+        </small>
+        <h2>
+          {link.current
+            ? link.motionEnabled
+              ? 'Ready to swing!'
+              : 'Phone connected'
+            : 'Swing with your phone'}
+        </h2>
+      </div>
+      {link.current ? (
+        <p role="status">
+          {link.motionEnabled
+            ? 'Start on either screen. For sound, click on the big screen first.'
+            : 'Tap Enable motion on your phone and allow access.'}
+        </p>
+      ) : (
+        <PairCode key={link.room} link={link} />
+      )}
+    </aside>
+  )
 }
 const hold = (pr) => ({
   onPointerDown: (e) => {
@@ -899,7 +1005,8 @@ function Setup() {
         </button>
         <h2>{draft.length === 1 ? 'Solo round' : 'Multiplayer'}</h2>
         <p>
-          Share the laptop or pair a phone for each player. Everyone tees off, then the farthest ball plays.
+          Each player can swing with their own phone. Choose Pair phone and scan your code, or share the
+          keyboard.
         </p>
         {draft.map((name, i) => (
           <div key={i} className="seat">
@@ -915,17 +1022,12 @@ function Setup() {
                 draw()
               }}
             />
-            <button onClick={() => pair(i)}>{links[i].current ? '✓ Linked' : 'Pair phone'}</button>
+            <button className={links[i].current ? 'linkedSeat' : 'gold'} onClick={() => pair(i)}>
+              {links[i].current ? (links[i].motionEnabled ? '✓ Ready' : '✓ Linked') : 'Pair phone'}
+            </button>
             {pairing === i && (
               <div className="scan">
-                <a
-                  aria-label="Controller"
-                  href={qrUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  dangerouslySetInnerHTML={{ __html: qrSvg }}
-                />
-                <p>Scan with this player’s phone. Open in Safari and tap Enable motion.</p>
+                <PairCode link={links[i]} />
                 <button onClick={() => (pairing = -1)}>Hide code</button>
               </div>
             )}
@@ -1084,9 +1186,7 @@ function Menu() {
         {panel === 'pair' ? (
           <>
             <h2>Pair {multi() ? players[active].name + '’s phone' : 'your phone'}</h2>
-            <p>Scan the code with your phone.</p>
-            <a href={qrUrl} aria-label="Controller" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-            <p>Open in Safari and tap Enable motion.</p>
+            <PairCode link={seat()} />
           </>
         ) : panel === 'bag' ? (
           <>
@@ -1364,14 +1464,18 @@ function Opening() {
         </p>
         <div className="roundOptions">
           <button className="teeOff" onClick={play}>
-            {label}
+            {seat().current && label === 'Play golf' ? 'Start round' : label}
             {multi() ? ' · ' + players.length + ' players' : ''}
           </button>
           <button className="teeOff group" onClick={setup}>
             Multiplayer
           </button>
         </div>
+        {(!done || next) && !seat().current && (
+          <div className="keyboardHint">No phone? Play with the keyboard or touch controls.</div>
+        )}
       </div>
+      {(!done || next) && <PhoneInvite />}
       <div className="titleSettings">
         <button onClick={toggleSound} aria-pressed={!muted}>
           Sound {muted ? 'off' : 'on'}
@@ -1656,7 +1760,6 @@ async function init() {
     const [{ course }, physics] = await Promise.all([import('./course'), import('./physics')])
     ;({ caddie, simulate, predictShot, targetPower, readGreen, shotGuide } = physics)
     restore()
-    setAmbience(hi, wind[0])
     while (!document.getElementById('course')) await new Promise((r) => requestAnimationFrame(r))
     const render = await course(document.getElementById('course'))
     let previousFrame = performance.now()
