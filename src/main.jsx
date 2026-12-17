@@ -125,6 +125,7 @@ function update() {
       busy: !!flight || !!panel,
       hole: hi + 1,
       cap: cap(),
+      lie: surface(),
       green: surface() === 'Green',
       last: hi === 8,
     }),
@@ -255,7 +256,7 @@ function openPanel(p) {
   update()
   draw()
 }
-function change(k) {
+function change(k, choice) {
   if (flight || held || armed || !ready) return
   phonePoseAt = -Infinity
   if (panel === 'title' && k === 'play') return play()
@@ -275,7 +276,11 @@ function change(k) {
     until = 0
     return
   }
-  if (k === 'club' || k === 'prev') {
+  if (k === 'pickClub') {
+    if (!bag(surface()).includes(choice) || choice === ci) return
+    ci = choice
+    select()
+  } else if (k === 'club' || k === 'prev') {
     const a = bag(surface())
     if (a.length === 1) return
     ci = a[(a.indexOf(ci) + (k === 'prev' ? -1 : 1) + a.length) % a.length]
@@ -418,6 +423,7 @@ let token = '',
   facingUp = null,
   err = '',
   remoteState = {},
+  pickingClub = false,
   result = '',
   qrUrl = '',
   status = '',
@@ -462,6 +468,7 @@ function onLink(link) {
     phonePoseAt = -Infinity
     if (phone) {
       release()
+      pickingClub = false
       remoteState = {}
       if (link.linked) send({ protocol: 3 })
     }
@@ -479,6 +486,7 @@ function receive(link, o, now) {
         result = ''
       }
       if (o.ci !== remoteState.ci || o.n < remoteState.n) result = ''
+      if (o.busy || o.done || o.waiting || o.turn !== remoteState.turn) pickingClub = false
       controller.setPutting(isPutt(o.ci))
       remoteState = o
     }
@@ -501,7 +509,7 @@ function receive(link, o, now) {
     if (!flight && !held) level = mark ?? 0
   }
   if (o.action !== undefined && !armed) {
-    change(o.action)
+    change(o.action, o.ci)
     return
   }
   if (o.speed !== undefined) {
@@ -552,7 +560,7 @@ async function enable() {
     enabled = true
     err = ''
     addEventListener('devicemotion', (e) => {
-      if (document.hidden || remoteState.waiting || !seat().linked) return
+      if (document.hidden || pickingClub || remoteState.waiting || !seat().linked) return
       const r = e.rotationRate
       let values = r && [r.alpha, r.beta, r.gamma]
       const gyro = !!values && values.every(Number.isFinite)
@@ -574,9 +582,48 @@ async function enable() {
     err = 'Open in Safari over HTTPS and allow motion access.'
   }
 }
+function ClubChoices({ lie, selected, onPick }) {
+  return (
+    <div className="bagGrid">
+      {bag(lie).map((i) => (
+        <button
+          key={i}
+          aria-pressed={selected === i}
+          className={selected === i ? 'gold' : ''}
+          onClick={() => onPick(i)}
+        >
+          {clubs[i][0]} <small>{range(i, lie)} yd</small>
+        </button>
+      ))}
+    </div>
+  )
+}
 function Phone() {
   const s = remoteState,
     { linked } = seat()
+  if (pickingClub) {
+    function closeBag() {
+      pickingClub = false
+      draw()
+    }
+    return (
+      <section className="remote phoneBag">
+        <h2>Pick a club</h2>
+        <p>
+          {s.lie} · {yd(s.d)} to the pin
+        </p>
+        <ClubChoices
+          lie={s.lie}
+          selected={s.ci}
+          onPick={(ci) => {
+            send({ action: 'pickClub', ci })
+            closeBag()
+          }}
+        />
+        <button onClick={closeBag}>Cancel</button>
+      </section>
+    )
+  }
   const stance = controller.stance()
   const pad =
     status === 'Lift to reset'
@@ -606,7 +653,7 @@ function Phone() {
       <h2>
         {s.waiting ||
           (s.presentation
-            ? 'Alpine Nine'
+            ? 'Walter’s Golf'
             : s.done
               ? s.last
                 ? 'Round complete'
@@ -668,8 +715,18 @@ function Phone() {
             <button aria-label="Aim left" onClick={() => send({ action: -1 })}>
               <Icon name="left" /> Aim
             </button>
-            <button disabled={s.green} onClick={() => send({ action: 'club' })}>
-              {s.green ? 'Putter' : 'Club'}
+            <button
+              className="phoneClub"
+              aria-label="Choose club"
+              disabled={!linked || s.busy || s.done || s.green || !!status || !s.state}
+              onClick={() => {
+                if (!s.lie) return send({ action: 'club' })
+                release()
+                pickingClub = true
+                draw()
+              }}
+            >
+              {clubs[s.ci]?.[0] ?? 'Club'}{!s.green && ' ▾'}
             </button>
             <button aria-label="Aim right" onClick={() => send({ action: 1 })}>
               Aim <Icon name="right" />
@@ -770,7 +827,7 @@ function Icon({ name }) {
 function Logo() {
   return (
     <div className="logo">
-      Walter’s <i>Golf</i>
+      Walter’s <span>Golf</span>
     </div>
   )
 }
@@ -801,7 +858,6 @@ function Setup() {
         <button className="close" aria-label="Cancel setup" onClick={cancelSetup}>
           <Icon />
         </button>
-        <div className="eyebrow">Alpine Nine</div>
         <h2>{draft.length === 1 ? 'Solo round' : 'Multiplayer'}</h2>
         <p>
           Share the laptop or pair a phone for each player. Everyone tees off, then the farthest ball plays.
@@ -946,22 +1002,16 @@ function Menu() {
             <p>
               {surface()} · {yd(d())} to the pin
             </p>
-            <div className="bagGrid">
-              {bag(surface()).map((i) => (
-                <button
-                  className={ci === i ? 'gold' : ''}
-                  key={i}
-                  onClick={() => {
-                    ci = i
-                    select()
-                    save()
-                    openPanel('')
-                  }}
-                >
-                  {clubs[i][0]} <small>{range(i, surface())} yd</small>
-                </button>
-              ))}
-            </div>
+            <ClubChoices
+              lie={surface()}
+              selected={ci}
+              onPick={(i) => {
+                ci = i
+                select()
+                save()
+                openPanel('')
+              }}
+            />
           </>
         ) : panel === 'reset' || panel === 'restart' ? (
           <>
@@ -1000,7 +1050,7 @@ function Menu() {
           </>
         ) : panel === 'menu' ? (
           <>
-            <h2>Alpine Nine</h2>
+            <h2>Scorecard</h2>
             <p>
               Hole {hi + 1} of 9　 •　 Par {par}　 •　 {score(relative())}
             </p>
@@ -1038,7 +1088,7 @@ function Menu() {
         ) : (
           <>
             <div className="eyebrow">
-              {last ? 'Alpine Nine • Final score' : pad(hi + 1) + '  /  09　 ' + h.name}
+              {last ? 'Final score' : pad(hi + 1) + '  /  09　 ' + h.name}
             </div>
             <h2>
               {multi()
@@ -1189,14 +1239,8 @@ function Opening() {
   return (
     <main className="titleScreen">
       <div className="titleCopy">
-        <div className="edition">
-          <svg width="49" height="25" viewBox="0 0 49 25" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M1 23 15 6l6 7L30 2l18 21H1Zm12 0 8-10m3-3 6 3 5-5" />
-          </svg>
-          Alpine Nine
-        </div>
         <h1>
-          Walter’s <i>Golf</i>
+          Walter’s <span>Golf</span>
         </h1>
         <p>
           {done && !next
@@ -1210,7 +1254,6 @@ function Opening() {
           <button className="teeOff" onClick={play}>
             {label}
             {multi() ? ' · ' + players.length + ' players' : ''}
-            <span>→</span>
           </button>
           <button className="teeOff group" onClick={setup}>
             Multiplayer

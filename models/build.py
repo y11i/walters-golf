@@ -108,27 +108,7 @@ box((1.12,16.68,1.8),(2.27,1.42,.08),'EF302E')
 box((1.12,16.68,1.86),(1.06,.28,.03),'FFFFFF')
 box((1.12,16.68,1.86),(.28,1.06,.03),'FFFFFF')
 save('Clubhouse')
-# Golf bag with piping, padded dividers, shoulder strap and a mixed set.
-blue='134489';aqua='208CD6';white='FFFDF1';gold='FFBA22';steel='BFDBE8'
-rings([(0,.03,0,.205,.19,.72),(0,.12,0,.204,.19,1),(0,.32,0,.17,.17,1),(0,1.06,0,.22,.207,1)],28,blue)
-for y,w,c in [(.056,.218,edge),(.14,.203,white),(.78,.21,white),(.85,.225,aqua),(1.08,.24,white)]:
-    rod((0,y-.031,0),(0,y+.031,0),w,c,32)
-rod((0,1.106,0),(0,1.118,0),.209,'162841',32)
-for i in range(7):
-    a=i*2.399;u=cos(a);v=sin(a);y=1.35+r()*.3
-    rod((.12*u,1,.12*v),(.26*u,y,.26*v),.013,steel)
-    if i%3==0:
-        oval((.26*u,y,.26*v),(.102,.145,.086),['DF252A',blue,gold][i//3],16)
-        rod((.26*u,y-.069,.26*v),(.26*u,y-.035,.26*v),.101,white,20)
-    else:box((.26*u-.05,y,.26*v),(.16,.052,.066),steel,.26)
-oval((0,.469,.154),(.169,.325,.124),aqua,20)
-for y in [.26,.59]:box((0,y,.267),(.239,.023,.024),white)
-oval((0,.44,.271),(.087,.084,.011),gold,16)
-for i in range(14):
-    def strap(t):return (-.206-.15*sin(t*pi),.19+.79*t,0)
-    rod(strap(i/14),strap((i+1)/14),.037,white)
-for k in [-1,1]:rod((k*.17,.81,0),(k*.32,.025,-.26),.015,slate)
-save('GolfBag')
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'equipment.py')).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'player.py')).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'resort.py')).read())
 bpy.ops.export_scene.gltf(filepath=os.path.join(os.path.dirname(os.path.abspath(__file__)),'alpine.glb'),export_format='GLB',export_yup=True,export_materials='NONE',export_colors=True)

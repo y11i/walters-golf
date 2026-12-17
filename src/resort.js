@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { equipmentMaterial } from './materials'
 import { models } from './models'
 import { height, holes } from './holes'
 
@@ -72,6 +73,7 @@ export function resort(scene, h, shadow) {
     const x = number === 3 ? 9.8 : -10.6,
       z = h.length - 19
     const cart = model('Cart', x, height(h, x, z) + 0.03, z, 1.13, x > 0 ? 2.7 : 0.34)
+    cart.material = equipmentMaterial('Cart', cart.geometry)
     cart.rotation.x = -Math.atan((height(h, x, z + 1) - height(h, x, z - 1)) * 0.5)
     shadow(x - 0.6, z - 0.2, 2.9, 1.35)
   }

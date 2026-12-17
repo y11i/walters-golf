@@ -1,3 +1,4 @@
+import { equipmentMaterial } from './materials'
 import { effects } from './effects'
 import { models, loadModels } from './models'
 import * as T from 'three'
@@ -96,7 +97,7 @@ export async function course(el) {
   shade.rotation.x = -Math.PI / 2
   const bag = new T.Mesh(
     models.GolfBag,
-    new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide }),
+    equipmentMaterial('GolfBag', models.GolfBag),
   )
   bag.castShadow = true
   scene.add(bag)

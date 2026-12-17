@@ -1,4 +1,4 @@
-import { wardrobe } from './materials'
+import { equipmentMaterial, texture, wardrobe } from './materials'
 import * as T from 'three'
 import { models } from './models'
 const V = (...a) => new T.Vector3(...a),
@@ -18,13 +18,12 @@ export function golfer(scene, ballMaterial) {
   body.add(head)
   const polo = part('WalterPolo'),
     legs = part('WalterLegs'),
-    club = part('Iron')
-  club.material = new T.MeshStandardMaterial({
-    vertexColors: true,
-    metalness: 0.19,
-    roughness: 0.3,
-    side: T.DoubleSide,
-  })
+    heads = ['Wood', 'Iron', 'Putter'].map((name) => {
+      const mesh = new T.Mesh(models[name], equipmentMaterial(name, models[name]))
+      mesh.castShadow = true
+      body.add(mesh)
+      return mesh
+    })
   const hand = part('WalterGrip'),
     freeHand = part('WalterGrip')
   function stick(radius, color) {
@@ -43,11 +42,29 @@ export function golfer(scene, ballMaterial) {
   }
   const shaft = stick(0.009, 0x899394),
     grip = stick(0.017, 0x1c2323)
+  const wrap = texture(128, (c) => {
+    c.fillStyle = '#eee'
+    c.fillRect(0, 0, 128, 128)
+    for (let y = -8; y < 128; y += 8) {
+      c.fillStyle = y === 112 ? '#ffc949' : '#293e40'
+      c.beginPath()
+      c.moveTo(0, y)
+      c.lineTo(128, y + 8)
+      c.lineTo(128, y + 10)
+      c.lineTo(0, y + 2)
+      c.fill()
+    }
+  })
+  grip.material.color.set(0x39534f)
+  grip.material.map = wrap
+  shaft.material.metalness = 0.32
   const animate = (t, theta, visible, ci, liftAtTee, impact) => {
     body.visible = visible
     if (!visible) return
     freeHand.visible = false
-    shaft.visible = grip.visible = club.visible = true
+    const club = heads[ci < 3 ? 0 : ci >= 14 ? 2 : 1]
+    for (const head of heads) head.visible = head === club
+    shaft.visible = grip.visible = true
     const lift = 1 - Math.cos(theta),
       sweep = Math.sin(theta),
       breath = Math.sin(t * 0.002) * 0.008
@@ -83,7 +100,6 @@ export function golfer(scene, ballMaterial) {
     const dir = socket.clone().sub(hands).normalize()
     joint(shaft, hands, socket)
     joint(grip, hands, hands.clone().addScaledVector(dir, 0.246))
-    club.geometry = ci < 3 ? models.Wood : ci >= 14 ? models.Putter : models.Iron
     club.position.copy(end)
 
     hand.position.copy(hands)
@@ -93,7 +109,8 @@ export function golfer(scene, ballMaterial) {
     const nod = Math.sin(t * 0.0035),
       cheer = over <= 0
     body.visible = freeHand.visible = true
-    shaft.visible = grip.visible = club.visible = false
+    for (const head of heads) head.visible = false
+    shaft.visible = grip.visible = false
     legs.rotation.y = 0
     legs.position.set(0, 0, 0)
     polo.position.set(-1.39, 1.047 + nod * 0.008, 0)

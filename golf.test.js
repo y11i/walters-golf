@@ -17,7 +17,7 @@ import {
   shotGuide,
 } from './src/physics.js'
 
-test('Alpine Nine has three of each par and a dry tee and cup on every hole', () => {
+test('The course has three of each par and a dry tee and cup on every hole', () => {
   assert.equal(par, 36)
   for (const p of [3, 4, 5]) assert.equal(holes.filter((h) => h.par === p).length, 3)
   for (const h of holes) {

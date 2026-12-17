@@ -1,29 +1,17 @@
-@font-face {
-  font-family: 'Source Sans 3';
-  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 200 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Fraunces';
-  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Fraunces';
-  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2') format('woff2');
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: swap;
-}
+@import '@fontsource/jersey-25/latin-400.css';
+@import '@fontsource/ibm-plex-sans-condensed/latin-400.css';
+@import '@fontsource/ibm-plex-sans-condensed/latin-500.css';
+@import '@fontsource/ibm-plex-sans-condensed/latin-600.css';
+@import '@fontsource/ibm-plex-sans-condensed/latin-700.css';
+
 * {
   box-sizing: border-box;
 }
 :root {
-  --display: 'Fraunces', Georgia, serif;
+  --display: 'Jersey 25', monospace;
+  --ink: #09272b;
+  --gold: #ffda53;
+  --paper: #fff9db;
   --deep: #103343;
   --ice: #baf5f4;
   --pane: #103447dd;
@@ -38,7 +26,7 @@ body {
   color: white;
   background: #236a88;
   font:
-    500 16px/1.3 'Source Sans 3',
+    500 16px/1.3 'IBM Plex Sans Condensed',
     Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -517,7 +505,7 @@ footer {
 }
 kbd {
   font:
-    600 12px/1.1 'Source Sans 3',
+    600 12px/1.1 'IBM Plex Sans Condensed',
     Arial,
     sans-serif;
   border: 1px solid #ffffff80;
@@ -687,7 +675,7 @@ article .advance {
 .remote {
   min-height: 100dvh;
   height: 100dvh;
-  background: linear-gradient(#1b5165, #0d2a3e);
+  background: #10373a;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -998,7 +986,7 @@ nav {
   background: linear-gradient(90deg, #062637bb, #06263755 44%, transparent 80%),
     linear-gradient(0deg, #06263788, transparent 24%);
 }
-.edition, .holeTitle small {
+.holeTitle small {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1009,39 +997,76 @@ nav {
   color: #ffdf76;
 }
 .titleCopy h1 {
-  font: bold clamp(48px, 8.6vw, 150px)/1.1 var(--display);
-  letter-spacing: -.045em;
+  font: 400 clamp(48px, 10vw, 168px)/1 var(--display);
+  color: var(--paper);
+  text-shadow: 0 5px var(--ink), 4px 5px var(--ink);
+  -webkit-text-stroke: .04em var(--ink);
+  paint-order: stroke fill;
   margin: .13em 0 .18em;
+}
+.titleCopy h1 span {
+  color: var(--gold);
 }
 .titleCopy p, .holeTitle > span {
   font-size: clamp(15px, 1.5vw, 21px);
 }
+.roundOptions {
+  display: grid;
+  justify-items: start;
+  margin-top: 5vh;
+  gap: 12px;
+}
 .teeOff {
-  margin-top: 6vh;
-  padding: 14px 25px;
-  background: #ffdf76;
-  color: #113647;
   display: flex;
   align-items: center;
-  gap: 42px;
-  border-radius: 99px;
-  font-size: 19px;
-  font-weight: bold;
-  box-shadow: 0 4px 17px #092d3c44;
+  gap: 16px;
+  padding: 7px 18px 8px 12px;
+  font: 400 clamp(26px, 2.6vw, 42px)/1 var(--display);
+  color: var(--paper);
+  text-shadow: 2px 3px var(--ink);
 }
-.teeOff span {font-size: 25px; line-height: 1}
+.teeOff::before {
+  content: '';
+  width: .55em;
+  height: .7em;
+  background: currentColor;
+  clip-path: polygon(0 0,33% 0,33% 16%,66% 16%,66% 33%,100% 33%,100% 67%,66% 67%,66% 84%,33% 84%,33% 100%,0 100%);
+  visibility: hidden;
+}
+.roundOptions:not(:has(:is(:hover, :focus-visible).group)) .teeOff:first-child,
+.teeOff:is(:hover, :focus-visible) {
+  background: var(--gold);
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow: 0 0 0 3px var(--ink), 4px 6px var(--ink);
+}
+.roundOptions:not(:has(:is(:hover, :focus-visible).group)) .teeOff:first-child::before,
+.teeOff:is(:hover, :focus-visible)::before {
+  visibility: visible;
+}
 .titleSettings, .skip {
   position: absolute;
   bottom: max(5%,env(safe-area-inset-bottom));
   display: flex;
-  gap: 12px;
+  gap: 16px;
 }
 .titleSettings button, .skip {
-  background: #0b2d40b3;
-  border: 1px solid #ffffff66;
-  border-radius: 40px;
-  padding: 10px 17px;
-  font-size: 15px;
+  padding: 9px 0;
+  font-size: 16px;
+  font-weight: 600;
+  text-shadow: 1px 2px var(--ink);
+}
+.titleSettings button::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  box-shadow: 0 0 0 2px var(--ink);
+  background: #9aa9a8;
+}
+.titleSettings button[aria-pressed=true]::before {
+  background: var(--gold);
 }
 .flyover {
   width: 100%;
@@ -1057,8 +1082,8 @@ nav {
 }
 .holeTitle strong {
   display: block;
-  font: bold clamp(36px, 5vw, 84px)/1.2 var(--display);
-  letter-spacing: -.04em;
+  font: 400 clamp(36px, 6vw, 90px)/1.2 var(--display);
+  letter-spacing: 0;
   margin: 4px 0;
 }
 .skip {right: 5%}
@@ -1068,14 +1093,14 @@ nav {
   100% {opacity: 0}
 }
 @media (max-width: 600px) {
-  .titleCopy h1 {font-size: 13vw}
+  .titleCopy h1 {font-size: 16vw}
   .titleScreen {background: linear-gradient(90deg,#06263799, #06263733)}
   .holeTitle {bottom: 16%}
 }
 @media (max-height: 480px) {
   .titleSettings {right: 4%}
   .titleCopy h1 {font-size: 15vh}
-  .teeOff {padding: 10px 18px}
+  .roundOptions {gap: 6px; margin-top: 3vh}
 }
 
 .shotResult {
@@ -1122,9 +1147,6 @@ nav {
   .shotResult { animation: none }
 }
 
-.roundOptions {display:flex; flex-wrap:wrap; gap:12px; margin-top:5vh}
-.roundOptions .teeOff {margin-top:0}
-.teeOff.group {background:#103343dd; color:white; border:1px solid #ffffff88}
 .setup .seat {
   display:grid; grid-template-columns:28px minmax(0,1fr) 125px;
   gap:10px; align-items:center; margin:10px 0;
@@ -1152,7 +1174,95 @@ nav {
   .turnBadge {font-size:14px; zoom:.86}
 }
 @media(max-width:540px) {
-  .roundOptions {flex-direction:column; align-items:start}
   .playerName {max-width:60px}
   .setup .seat {grid-template-columns:28px minmax(0,1fr) 96px; gap:5px}
+}
+
+/* Arcade scoreboards and controls */
+.hole, .tools, .club, .aim, .play button, .play > span, .pinLabel span,
+.flightProfile, .meter, article, .toast:not(.risk) {
+  border-radius: 0;
+  background: #10373af5;
+  box-shadow: 0 0 0 2px var(--ink), 3px 4px var(--ink), inset 0 2px #ffffff33;
+  color: var(--paper);
+}
+.hole {
+  padding: 0 21px 0 0;
+  column-gap: 13px;
+}
+.num {
+  align-self: stretch;
+  padding: 8px 0;
+  background: var(--gold);
+  text-shadow: none;
+  color: var(--ink);
+  border-right: 2px solid var(--ink);
+  font: 400 48px/.8 var(--display);
+  letter-spacing: 0;
+}
+.num small {
+  color: inherit;
+  font: 700 12px/1 'IBM Plex Sans Condensed', sans-serif;
+}
+.ribbon h1, article h2, .remote h2, .loading .logo, .pick span,
+.play button, .aim b, .flightProfile strong, .pinLabel span, .wind strong {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.ribbon h1 {font-size: 28px; line-height: 1; margin-top: 6px}
+.stroke {margin: 3px 0 7px}
+.pick span, .play button, .aim b, .pinLabel span {font-size: 23px}
+.pick small, .wind em {font-family: 'IBM Plex Sans Condensed', sans-serif}
+.pick small {margin-top: 0}
+.wind {text-shadow: 1px 2px var(--ink), 0 0 4px var(--ink)}
+.wind strong {font-size: 32px}
+.flightProfile strong {font-size: 20px; color: var(--gold)}
+.lie, button.gold, .play .swing {
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--ink), 3px 4px var(--ink);
+}
+.lie {margin-bottom: 2px; font-weight: 700}
+kbd, .track, .fill, .ticks, article button, table {border-radius: 0}
+kbd {box-shadow: 0 2px currentColor}
+.fill:not(.over) {background: var(--gold)}
+.overlay {backdrop-filter: none; background: #031d24a1}
+article {border: 2px solid var(--paper)}
+article h2 {color: var(--gold)}
+tr:first-child {background: var(--ink)}
+tr:nth-child(2) {background: #d3e8cf}
+table {background: var(--paper); color: var(--ink)}
+
+.remote .phoneClub, .phoneBag button.gold {
+  color: var(--ink);
+  background: var(--gold);
+  border-radius: 0;
+}
+.phoneBag {
+  touch-action: pan-y;
+  gap: 8px;
+}
+.phoneBag h2 {
+  color: var(--gold);
+  font-size: 36px;
+}
+.phoneBag button {
+  box-shadow: 2px 3px var(--ink);
+  border-radius: 0;
+}
+.phoneBag .bagGrid small {
+  font-weight: 500;
+  font-size: 15px;
+}
+.phoneBag .bagGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 8px 0;
+}
+.phoneBag .bagGrid button {
+  width: 100%;
+  padding: 7px 2px;
+  border-radius: 0;
 }
