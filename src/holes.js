@@ -1,4 +1,4 @@
-// World units are yards. The pin is at (0, 0) and +z runs towards the tee.
+// World units are yards. Green center is at (0, 0) and +z runs towards the tee.
 // Each lake and bunker is [x, z, radiusX, radiusZ, rotation in radians].
 export const holes = [
   {
@@ -162,7 +162,10 @@ export const holes = [
     green: [10, 11],
     contour: [1.25, -1.45, 1.5, 1.2, -1.05],
     lakes: [[0, 28, 108, 85]],
-    sand: [[8, 9, 5, 4, -0.2], [-9, -7, 4, 5, 0.3]],
+    sand: [
+      [8, 9, 5, 4, -0.2],
+      [-9, -7, 4, 5, 0.3],
+    ],
     island: true,
     lodge: [-51, -73],
     hint: 'Play for the center. Sand guards opposite corners and water catches a long bounce.',
@@ -227,8 +230,7 @@ export function shore(h, x, z) {
   edge += 1.35 * Math.sin(x * 0.109 + z * 0.07) + 0.7 * Math.sin(z * 0.24 - x * 0.17)
   if (h.island) edge = Math.max(edge, -ellipse(x, z, [0, 0, 15, 16]) + 0.7 * Math.sin(x * 0.32 + z * 0.23))
   // Leave room for a bank beyond the collar, even on the island.
-  if (edge < 6 && Math.abs(x) < 32 && Math.abs(z) < 32)
-    edge = Math.max(edge, 5.5 - 1.35 * greenEdge(h, x, z))
+  if (edge < 6 && Math.abs(x) < 32 && Math.abs(z) < 32) edge = Math.max(edge, 5.5 - 1.35 * greenEdge(h, x, z))
   return edge
 }
 export function bunker(h, x, z) {
@@ -253,8 +255,8 @@ export function lie(h, x, z) {
   if (g < 2.5) return 'Fringe'
   return fairway(h, x, z) < 0 ? 'Fairway' : 'Rough'
 }
-// Grades in percent at the cup, then the two shoulders and a diagonal
-// saddle. All three curved terms have zero rise and slope at the pin.
+// Grades in percent at green center, then the two shoulders and a diagonal
+// saddle. All three curved terms have zero rise and slope at green center.
 function greenRise(h, x, z) {
   const [gx, gz, side, depth, twist] = h.contour
   const span = 5.5,
@@ -279,8 +281,7 @@ export function height(h, x, z) {
     h.rise * smooth(v) +
     (0.8 * Math.cos(x * 0.09 + z * 0.045) + 0.6 * Math.sin(z * 0.082)) * smooth((r - 14) / 24)
   y +=
-    outer * (4 + 3 * Math.sin(x * 0.087 + z * 0.062) + 1.7 * Math.cos(z * 0.13)) +
-    smooth((-z - 25) / 68) * 9
+    outer * (4 + 3 * Math.sin(x * 0.087 + z * 0.062) + 1.7 * Math.cos(z * 0.13)) + smooth((-z - 25) / 68) * 9
   y += (2.2 + h.rise - y) * smooth((18 - tee) / 10)
   if (h.par > 3) {
     y -= 3.4 * smooth((h.length - z - 5) / 29) * smooth((z - 24) / 69)
@@ -295,4 +296,44 @@ export function height(h, x, z) {
   y = Math.max(1.1, y)
   y -= 0.5 * smooth(-bunker(h, x, z) / 2.6)
   return Math.min(y, bank * (0.6 + 0.65 * smooth(v))) * (0.93 + 0.07 * smooth(bank / 5))
+}
+
+// Keep terrain in world coordinates. Only the target moves.
+export function pinDistance(h, x, z) {
+  return Math.hypot(x - (h.pinX ?? 0), z - (h.pinZ ?? 0))
+}
+export function pinBearing(h, x, z) {
+  return Math.atan2((h.pinX ?? 0) - x, z - (h.pinZ ?? 0))
+}
+export function safePin(h, x, z) {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    greenEdge(h, x, z) > -3 ||
+    bunker(h, x, z) < 3 ||
+    lie(h, x, z) !== 'Green'
+  )
+    return false
+  const slope = Math.hypot(
+    height(h, x + 0.5, z) - height(h, x - 0.5, z),
+    height(h, x, z + 0.5) - height(h, x, z - 0.5),
+  )
+  return slope < 0.03
+}
+export function placePin(base, saved, rnd = Math.random) {
+  let [pinX, pinZ] = [0, 0]
+  if (saved) {
+    if (safePin(base, saved[0], saved[1])) [pinX, pinZ] = saved
+  } else {
+    for (let i = 0; i < 64; i++) {
+      const x = Math.round((rnd() - 0.5) * base.green[0] * 14) / 10
+      const z = Math.round((rnd() - 0.5) * base.green[1] * 14) / 10
+      if (safePin(base, x, z)) {
+        pinX = x
+        pinZ = z
+        break
+      }
+    }
+  }
+  return { ...base, pinX, pinZ, index: holes.indexOf(base) }
 }

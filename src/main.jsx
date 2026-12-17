@@ -11,12 +11,14 @@ import {
   resolveSwing,
 } from './swing'
 import qrcode from 'qrcode-generator'
-import { holes, lie, clamp, par, rad, shotWind } from './holes'
+import { holes, lie, clamp, par, rad, shotWind, pinBearing, pinDistance, placePin } from './holes'
 import { clubs, bag, range, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
 import { setAmbience, rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
-import { contactMs, phoneContactMs } from './shotTime.js'
+import { hats, assignHats, chooseHat } from './hatSelection'
+import { recordShot } from './records.js'
+import { contactMs, phoneContactMs, directShot } from './shotTime.js'
 import './style.css'
 import { nextPlayer, teeOrder, strokes, winners } from './multiplayer'
 import { controllerLink } from './controllerLink'
@@ -48,7 +50,7 @@ let swingAt = -5000,
   phoneBackswing = 0,
   phonePoseAt = -Infinity,
   hi = 0,
-  h = holes[0],
+  h = placePin(holes[0]),
   wind = shotWind(h),
   x = 0,
   z = h.length,
@@ -76,7 +78,15 @@ let loadError = false,
   preview = null,
   ready = false,
   best = +(localStorage.waltersBest || 0)
-const d = () => Math.hypot(x, z),
+const teeYards = () => Math.round(pinDistance(h, 0, h.length))
+let records = {}
+try {
+  const saved = JSON.parse(localStorage.waltersRecords)
+  if (saved && typeof saved === 'object') records = saved
+} catch {}
+const sweetWidth = () => (isPutt(ci) ? 0.009 : 0.015)
+const sweetSpot = () => Math.min(1, target)
+const d = () => pinDistance(h, x, z),
   surface = () => lie(h, x, z),
   cap = () => range(ci, surface())
 const relative = () => scores.reduce((s, n, i) => s + n - holes[i].par, 0)
@@ -138,7 +148,7 @@ function msg(t, ms = 2000) {
 }
 function save() {
   players[active] = snapshot()
-  localStorage.waltersAlpine = JSON.stringify({ hi, wind, players, active })
+  localStorage.waltersAlpine = JSON.stringify({ hi, wind, players, active, pin: [h.pinX, h.pinZ] })
 }
 function refreshGuide() {
   // A previous rehearsal's distance or hazard no longer applies after aiming or changing clubs.
@@ -173,12 +183,12 @@ function play() {
     enterCourse(players.every((p) => !p.n))
   }
 }
-function startHole(i, showIntro = true) {
+function startHole(i, replay = false) {
   scout = false
   phonePoseAt = -Infinity
   liveBackswing = 0
   hi = i
-  h = holes[i]
+  if (!replay) h = placePin(holes[i])
   wind = shotWind(h)
   x = 0
   z = h.length
@@ -191,10 +201,21 @@ function startHole(i, showIntro = true) {
   until = 0
   swingAt = -5000
   recommend()
-  players = players.map((p) => ({ name: p.name, scores: p.scores.slice(0, i), x, z, n, done, ci, angle }))
+  players = players.map((p) => ({
+    name: p.name,
+    hat: !i && !replay ? undefined : p.hat,
+    scores: p.scores.slice(0, i),
+    x,
+    z,
+    n,
+    done,
+    ci,
+    angle,
+  }))
+  assignHats(players)
   takeTurn(teeOrder(players, i)[0])
   save()
-  enterCourse(showIntro)
+  enterCourse(!replay)
 }
 function restore() {
   try {
@@ -225,11 +246,12 @@ function restore() {
     }
     if (list[index].done && !list.every((p) => p.done)) throw Error()
     hi = data.hi
-    h = holes[hi]
+    h = placePin(holes[hi], Array.isArray(data.pin) ? data.pin : [0, 0])
+    assignHats(list)
     players = list
     ensureLinks(players.length)
     if (players.some((p) => !p.done && lie(h, p.x, p.z) === 'Water')) {
-      startHole(hi, false)
+      startHole(hi, true)
       panel = 'title'
       return
     }
@@ -246,6 +268,7 @@ function restore() {
     takeTurn(index)
     return
   } catch {}
+  assignHats(players)
   select()
 }
 function openPanel(p) {
@@ -267,7 +290,7 @@ function change(k, choice) {
     return
   }
   if (k === 'reset') {
-    startHole(hi, false)
+    startHole(hi, true)
     return
   }
   if (done) return
@@ -335,6 +358,9 @@ function strike(p, practice, motion = null) {
   }
   if (level < 0.002) return
   flight = simulate(h, x, z, angle + miss, ci, level, true, wind)
+  flight.perfect = Math.abs(power - sweetSpot()) <= sweetWidth() && !form && Math.abs(miss) < 0.5
+  flight.surface = surface()
+  directShot(flight, h, reducedMotion.matches)
   flight.miss = miss
   flight.feedback = feedback
   if (fromPhone && level <= safePower && feedback) send({ feedback })
@@ -355,14 +381,25 @@ function settle() {
     x = f.end.x
     z = f.end.z
   }
-  reaction = shotFeedback({ flight: f, club: ci, strokes: n, par: h.par, surface: surface() })
+  reaction = shotFeedback({
+    flight: f,
+    club: ci,
+    strokes: n,
+    par: h.par,
+    surface: surface(),
+    pinX: h.pinX,
+    pinZ: h.pinZ,
+  })
   notice = ''
   until = performance.now() + 3400
+  if (!multi()) {
+    recordShot(records, h, hi, f, n, surface())
+    localStorage.waltersRecords = JSON.stringify(records)
+  }
   if (f.sink || n >= h.par + 5) {
     done = true
     scores[hi] = n
-    if (f.sink) x = z = 0
-    finishSound(n - h.par, hi === 8)
+    finishSound(n - h.par, hi === 8, f.sink && n === 1)
     if (!multi() && hi === 8 && (!best || total() < best)) {
       best = total()
       localStorage.waltersBest = String(best)
@@ -377,7 +414,7 @@ function settle() {
   }
   if (multi()) {
     players[active] = snapshot()
-    const next = nextPlayer(players, hi, active)
+    const next = nextPlayer(players, hi, active, h)
     if (next !== -1) {
       if (f.penalty) reaction.detail = '+1 penalty · Back to previous lie'
       reaction.title =
@@ -385,6 +422,7 @@ function settle() {
         ' · ' +
         (done ? (f.sink ? resultName(n, h.par) : 'Stroke limit') : reaction.title)
       if (done) {
+        if (f.sink) reaction.tier = celebrationTier(n, h.par)
         wind = shotWind(h)
         setAmbience(hi, wind[0])
       }
@@ -726,7 +764,8 @@ function Phone() {
                 draw()
               }}
             >
-              {clubs[s.ci]?.[0] ?? 'Club'}{!s.green && ' ▾'}
+              {clubs[s.ci]?.[0] ?? 'Club'}
+              {!s.green && ' ▾'}
             </button>
             <button aria-label="Aim right" onClick={() => send({ action: 1 })}>
               Aim <Icon name="right" />
@@ -960,30 +999,83 @@ function Card() {
     </table>
   )
 }
+function Records() {
+  const feet = (v) =>
+    v == null
+      ? '—'
+      : v === 0
+        ? 'Holed'
+        : v < 1 / 3
+          ? Math.max(1, Math.round(v * 36)) + ' in'
+          : +(v * 3).toFixed(1) + ' ft'
+  return (
+    <section className="records">
+      <div className="eyebrow">Solo personal records</div>
+      <div className="bests">
+        <span>
+          Fairway drive<b>{records.drive ? yd(records.drive) : '—'}</b>
+        </span>
+        <span>
+          Longest putt<b>{feet(records.putt)}</b>
+        </span>
+        <span>
+          Closest approach<b>{feet(records.approach)}</b>
+        </span>
+      </div>
+      <div className="holeBests">
+        Best by hole{' '}
+        {holes.map((v, i) => (
+          <b key={i} title={v.name}>
+            {records.holes?.[i] ?? '–'}
+          </b>
+        ))}
+      </div>
+    </section>
+  )
+}
+const celebrationTier = (shots, par) => (shots === 1 ? 3 : clamp(par - shots, 0, 2))
+function Celebration({ tier }) {
+  if (!tier || reducedMotion.matches) return null
+  const pieces = [0, 42, 102, 180][tier]
+  return (
+    <div className="confetti" aria-hidden="true">
+      {tier >= 2 &&
+        Array.from({ length: tier === 3 ? 7 : 3 }, (_, j) => (
+          <b
+            key={j}
+            className="firework"
+            style={{
+              left: 12 + ((j * 37) % 78) + '%',
+              top: 15 + ((j * 17) % 44) + '%',
+              animationDelay: j * 0.26 + 's',
+              color: ['#ffe152', '#ff7662', '#75faff'][j % 3],
+            }}
+          />
+        ))}
+      {Array.from({ length: pieces }, (_, i) => (
+        <i
+          key={i}
+          style={{
+            left: ((i * 43) % 101) + '%',
+            animationDelay: ((i * 17) % 33) / 38 - 0.48 + 's',
+            animationDuration: 1.8 + ((i * 29) % 19) / 14 + 's',
+            background: ['#ffdc23', '#5fe8ff', '#ff514a', '#80ef73', '#fff'][i % 5],
+          }}
+        />
+      ))}
+    </div>
+  )
+}
 function Menu() {
   const { linked, latency } = seat()
   const leaders = done && multi() ? winners(players) : []
   const last = done && hi === 8
   const made = done && d() === 0
-  const pieces = last || n < h.par ? 96 : n === h.par ? 58 : 26
+  const tier = made ? celebrationTier(n, h.par) : 0
   return (
     <div className={done ? 'overlay finished' : 'overlay'}>
-      {made && !reducedMotion.matches && (
-        <div className="confetti" aria-hidden="true">
-          {Array.from({ length: pieces }, (_, i) => (
-            <i
-              key={i}
-              style={{
-                left: ((i * 43) % 101) + '%',
-                animationDelay: ((i * 17) % 33) / 38 - 0.48 + 's',
-                animationDuration: 1.8 + ((i * 29) % 19) / 14 + 's',
-                background: ['#ffdc23', '#5fe8ff', '#ff514a', '#80ef73', '#fff'][i % 5],
-              }}
-            />
-          ))}
-        </div>
-      )}
-      <article>
+      <Celebration tier={tier} />
+      <article className={panel === 'menu' ? 'scoreMenu' : undefined}>
         {panel && (
           <button className="close" aria-label="Close" onClick={() => openPanel('')}>
             <Icon />
@@ -1022,7 +1114,7 @@ function Menu() {
                 : 'This will clear the current scorecard.'}
             </p>
             <button onClick={() => openPanel('menu')}>Cancel</button>{' '}
-            <button className="gold" onClick={() => startHole(panel === 'reset' ? hi : 0, panel !== 'reset')}>
+            <button className="gold" onClick={() => startHole(panel === 'reset' ? hi : 0, panel === 'reset')}>
               Start
             </button>
           </>
@@ -1032,7 +1124,7 @@ function Menu() {
               {pad(hi + 1)} · {h.name}
             </h2>
             <p>
-              Par {h.par} · {h.length} yards
+              Par {h.par} · {teeYards()} yards
             </p>
             <HoleMap {...{ h, x, z, preview, players, active }} onOpen={() => openPanel('')} />
             <p>{h.hint}</p>
@@ -1055,11 +1147,32 @@ function Menu() {
               Hole {hi + 1} of 9　 •　 Par {par}　 •　 {score(relative())}
             </p>
             <Card />
+            <details className="locker">
+              <summary>Hats &amp; personal records</summary>
+              <Records />
+              {multi() && <p>{players[active].name} · Pick a taken hat to swap with its owner.</p>}
+              <div className="hatPicker" role="group" aria-label="Walter’s hat">
+                {hats.map((name, i) => (
+                  <button
+                    key={name}
+                    aria-pressed={players[active].hat === i}
+                    onClick={() => {
+                      chooseHat(players, active, i)
+                      save()
+                    }}
+                  >
+                    {name}
+                    {multi() && <small>{players.find((p) => p.hat === i)?.name || 'Available'}</small>}
+                  </button>
+                ))}
+              </div>
+            </details>
             <p>
               {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
             </p>
             <div className="instructions">
-              <b>Hold Space to build power. Release to swing.</b> Hold P to practice.
+              <b>Hold Space to build power. Release to swing.</b> Hold P to practice. Release in gold for
+              perfect contact.
               {isPutt(ci)
                 ? ' The meter shows level-ground yards. The red pointer accounts for slope. The dots show only the start of your putt.'
                 : ' The meter speeds up as it fills. The dots and pointer assume calm air, so adjust for wind. A red meter means you risk a miss left or right.'}
@@ -1087,9 +1200,7 @@ function Menu() {
           </>
         ) : (
           <>
-            <div className="eyebrow">
-              {last ? 'Final score' : pad(hi + 1) + '  /  09　 ' + h.name}
-            </div>
+            <div className="eyebrow">{last ? 'Final score' : pad(hi + 1) + '  /  09　 ' + h.name}</div>
             <h2>
               {multi()
                 ? last
@@ -1118,9 +1229,10 @@ function Menu() {
                   : n + ' strokes　 •　 Par ' + h.par + '　 •　 Round ' + score(relative())}
             </p>
             <Card />
+            {last && !multi() && <Records />}
             {!last && (
               <p>
-                Up next　 <b>{holes[hi + 1].name}</b>　·　Par {holes[hi + 1].par}　·　{holes[hi + 1].length}{' '}
+                Up next　 <b>{holes[hi + 1].name}</b>　·　Par {holes[hi + 1].par}　·　~{holes[hi + 1].length}{' '}
                 yd
               </p>
             )}
@@ -1135,7 +1247,7 @@ function Menu() {
   )
 }
 function Wind() {
-  const yaw = Math.atan2(-x, z) / rad + angle - (scout ? 0 : clamp(angle, -6, 6))
+  const yaw = pinBearing(h, x, z) / rad + angle - (scout ? 0 : clamp(angle, -6, 6))
   const slope = isPutt(ci) ? readGreen(h, x, z) : null
   const direction = (slope ? slope.downhill : wind[1]) - yaw
   return (
@@ -1230,7 +1342,7 @@ function Opening() {
           <small>Hole {pad(hi + 1)}　/　09</small>
           <strong>{h.name}</strong>
           <span>
-            Par {h.par}　 ·　 {h.length} yd　 ·　 Wind {wind[0]} mph
+            Par {h.par}　 ·　 {teeYards()} yd　 ·　 Wind {wind[0]} mph
           </span>
         </span>
         <span className="skip">Skip　›</span>
@@ -1332,7 +1444,7 @@ function TV() {
             <div className="ribbon">
               <h1>{h.name}</h1>
               <small>
-                PAR {h.par} <i /> {h.length} YD
+                PAR {h.par} <i /> {teeYards()} YD
               </small>
             </div>
             <div className="num">
@@ -1403,10 +1515,16 @@ function TV() {
         </button>
       )}
       {reaction && t < until && !held && !armed && !flight && !panel && !done && !scout && !stale && (
-        <div role="status" className={'shotResult' + (reaction.reward ? ' earned' : '')}>
-          <strong>{reaction.title}</strong>
-          <span>{reaction.detail}</span>
-        </div>
+        <>
+          <Celebration tier={reaction.tier} />
+          <div role="status" className={'shotResult' + (reaction.reward ? ' earned' : '')}>
+            <strong>{reaction.title}</strong>
+            <span>{reaction.detail}</span>
+          </div>
+        </>
+      )}
+      {flight?.perfect && t >= flight.t + flight.windup && t < flight.t + flight.windup + 780 && (
+        <strong className="perfect">Perfect!</strong>
       )}
       {!!prompt && !done && !scout && (
         <div
@@ -1476,6 +1594,13 @@ function TV() {
             <div className="track">
               <div className={over ? 'fill over' : 'fill'} style={{ width: meterPower(meter) * 100 + '%' }} />
               <div className="ticks" />
+              <i
+                className="sweet"
+                style={{
+                  left: Math.max(0, sweetSpot() - sweetWidth()) * 100 + '%',
+                  right: Math.max(0, 1 - sweetSpot() - sweetWidth()) * 100 + '%',
+                }}
+              />
               {target <= 1 && <i className="target" style={{ left: target * 100 + '%' }} />}
               {mark !== null && <i className="peak" style={{ left: meterPower(mark) * 100 + '%' }} />}
             </div>
@@ -1543,7 +1668,7 @@ async function init() {
       if (
         flight &&
         t - flight.t >=
-          flight.dur + flight.windup + (flight.penalty === 'Water' ? 820 : flight.sink ? 400 : 260)
+          flight.duration + flight.windup + (flight.penalty === 'Water' ? 820 : flight.sink ? 400 : 260)
       )
         settle()
       // The map, scout camera and dots all share one prediction. Recompute
@@ -1572,6 +1697,9 @@ async function init() {
           angle,
           scout,
           over: n - h.par,
+          reduced: reducedMotion.matches,
+          hat: players[active].hat,
+          ace: done && n === 1,
           preview,
           flight,
           done: !title && done,

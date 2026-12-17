@@ -28,6 +28,14 @@ Every green has its own contours. The faint grid appears when you line up a putt
 
 The arrow shows which way the wind pushes the ball. Wind varies from 3 to 18 mph across the course and can shift up to 45° either side of each hole’s prevailing direction. It changes between shots and stays steady during practice, aiming and flight. Resuming a saved shot preserves the reading. With a putter it points downhill and shows the grade instead. One putter uses the same scale everywhere. Power sets the initial speed, so level-ground distance is 38 yards times the square of the power fraction. A 25% stroke goes about 2.4 yards, 50% goes 9.5 yards and 75% goes about 21.4 yards. The meter labels stay fixed while the slope changes. The ball rotates with distance, slows under rolling resistance and accelerates down slopes. Putts play at 1.85 times the simulated rate. The red pointer uses a simulated putt with cup capture disabled to estimate the power needed to reach the hole. A downhill putt needs less power, and a side slope still needs an aim adjustment. Water and out-of-bounds shots cost one extra stroke and return to the previous lie. At five over par the game picks up the ball. Replay hole clears just that hole. New round clears the scorecard and retains the personal best.
 
+## Pin positions, contact and records
+
+Each new hole draws a pin on a gentle part of the green, clear of the collar and bunkers. Tee distances reflect that placement. The whole group shares the pin. Replay and Continue keep it, including the center pin in older saves.
+
+Release inside the gold window for perfect contact. It follows the calm-air target, or full power on longer shots. A phone swing also needs a square face and good alignment. This changes feedback only. Close calls from at least two yards can briefly play in slow motion. Reduced motion skips the cuts, slow motion and celebration particles.
+
+Open the scorecard with Escape or the hole banner and choose **Hats & personal records**. Each round starts with a random hat for every golfer. Players keep distinct hats through every turn, replay and reload. Choosing another player’s hat swaps the two hats. Bare is available as a manual choice. Solo play tracks the longest drive finishing on a fairway on a par four or five, longest putt made, closest non-putt finishing on the green, and lowest completed score for each hole. Pickups and practice swings do not count toward these records.
+
 ## Local multiplayer
 
 Choose **Multiplayer** on the title screen. Enter names or leave the defaults. Use **Add player** for a third or fourth golfer. Everyone can share the laptop controls. For motion play, select **Pair phone** beside each golfer and scan that player’s code with their phone using the instructions below. You can mix laptop and phone players. Only the current player’s phone can control play.
@@ -80,7 +88,7 @@ Each hole has original terrain and hazards. The following real holes informed sp
 
 ## Implementation and checks
 
-- `src/holes.js` supplies the same yard-based height and lie functions to the terrain, map and ball simulation. The pin is at the origin.
+- `src/holes.js` supplies the same yard-based height and lie functions to the terrain, map and ball simulation. The green is centered at the origin. The active hole carries the pin coordinates in yards.
 - `src/physics.js` integrates a Three.js velocity vector at 120 Hz. It includes gravity, wind, long-club drag, impact damping, rolling resistance, slope and speed-dependent cup capture. Render frames interpolate the path. The trees share collision positions with the rendered forest. Buildings, bridges and resort props are decorative.
 - `models/alpine.glb` contains the golfer, clothing, clubs, bag, chalet and resort props. Regenerate with Blender 3.6 from the project root using `blender -b -t 4 -P models/build.py`. The build script also loads `equipment.py`, `player.py` and `resort.py`. Blender is only needed to rebuild the asset.
 - `src/foliage.js` draws needle, leaf and granite textures once. The trees and bushes use instanced, intersecting planes with alpha testing to leave gaps in the foliage.

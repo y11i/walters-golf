@@ -1,13 +1,13 @@
 import { forest } from './forest.js'
 import { Vector3 } from 'three'
-import { height, lie, clamp, rad, center } from './holes.js'
+import { height, lie, clamp, rad, center, pinDistance, pinBearing } from './holes.js'
 
 import { clubs, bag, range, isPutt, putter, puttYards } from './clubs.js'
 export { clubs, bag, range, isPutt }
 
 export function caddie(h, x, z) {
   const surface = lie(h, x, z),
-    d = Math.hypot(x, z),
+    d = pinDistance(h, x, z),
     choices = bag(surface)
   const goal = d / (surface === 'Green' ? 0.9 : 0.94)
   let ci = choices[0]
@@ -20,7 +20,7 @@ export function caddie(h, x, z) {
   }
   if (h.name === 'Split Rock' && surface === 'Tee') ci = 3
   const targetZ = Math.max(0, z - 255)
-  const bearing = Math.atan2(-x, z)
+  const bearing = pinBearing(h, x, z)
   const route = d > 285 ? Math.atan2(center(h, targetZ) - x, z - targetZ) : bearing
   return { ci, angle: Math.round((route - bearing) / rad) }
 }
@@ -54,7 +54,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
     putt = isPutt(ci),
     distance = putt ? puttYards(power) : range(ci, start) * power
   const loft = (clubs[ci][2] + (ci <= 2 ? 3 : 0)) * rad,
-    dir = Math.atan2(-x, z) + angle * rad
+    dir = pinBearing(h, x, z) + angle * rad
   // Woods lose horizontal speed to drag over their longer flights.
   const carry = distance * (ci <= 2 ? 0.897 : ci === 13 ? 0.65 : ci < 7 ? 0.929 : ci < 10 ? 0.937 : 0.946)
   const speed = putt ? Math.sqrt(2 * drag.Green * distance) : Math.sqrt((carry * g) / Math.sin(2 * loft))
@@ -164,9 +164,10 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
       // A soft lip catches a slow putt. A hard one can roll straight across.
       if (
         capture &&
-        Math.hypot(p.x, p.z) < captureRadius &&
+        pinDistance(h, p.x, p.z) < captureRadius &&
         velocity.length() < 1.87 &&
-        (Math.hypot(prev.x, prev.z) > captureRadius || Math.hypot(p.x, p.z) < Math.hypot(prev.x, prev.z))
+        (pinDistance(h, prev.x, prev.z) > captureRadius ||
+          pinDistance(h, p.x, p.z) < pinDistance(h, prev.x, prev.z))
       ) {
         sink = true
         // Carry the ball across the lip, then let gravity take it out of view.
@@ -178,7 +179,11 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
         for (let j = 1; j <= steps; j++) {
           const t = j / steps,
             horizontal = (1 - t) ** 2
-          p.set(lip.x * horizontal, lip.y - 0.5 * g * (t * 0.17) ** 2, lip.z * horizontal)
+          p.set(
+            (h.pinX ?? 0) + (lip.x - (h.pinX ?? 0)) * horizontal,
+            lip.y - 0.5 * g * (t * 0.17) ** 2,
+            (h.pinZ ?? 0) + (lip.z - (h.pinZ ?? 0)) * horizontal,
+          )
           path.push(p.clone())
         }
         break
@@ -203,7 +208,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
 export function shotGuide(h, x, z, angle, ci, power) {
   const f = predictShot(h, x, z, angle, ci, power)
   if (f.putt) {
-    const maxRun = Math.min(1.25, Math.hypot(x, z) * 0.4)
+    const maxRun = Math.min(1.25, pinDistance(h, x, z) * 0.4)
     const path = [f.path[0]]
     let run = 0
     for (let i = 1; i < (f.cupAt ?? f.path.length); i++) {
@@ -231,9 +236,9 @@ export function sample(f, u) {
 
 // Find still-air power for pin depth. Players read both crosswind and headwind.
 export function targetPower(h, x, z, angle, ci) {
-  const D = Math.hypot(x, z),
+  const D = pinDistance(h, x, z),
     surface = lie(h, x, z)
-  const dir = Math.atan2(-x, z) + angle * rad
+  const dir = pinBearing(h, x, z) + angle * rad
   const progress = (end) => (end.x - x) * Math.sin(dir) - (end.z - z) * Math.cos(dir)
   if (isPutt(ci)) {
     // Solve the very same rolling path the shot uses. Disable cup capture

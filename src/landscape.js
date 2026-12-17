@@ -14,7 +14,7 @@ void main(){
 }`
 const fragmentShader = `
 varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
-uniform vec4 putting; uniform sampler2D shade; uniform float lengthZ;uniform float warm;
+uniform vec2 pin; uniform vec4 putting; uniform sampler2D shade; uniform float lengthZ;uniform float warm;
 float hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float noise(vec2 p){
   vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
@@ -45,9 +45,9 @@ void main(){
   // One grid on the actual putting surface. Each moving mark slides down
   // its local slope, with a longer stroke on the steeper sections.
   if(putting.w>0. && g<0.){
-    vec2 delta=putting.xy;
-    float u=clamp(dot(q,delta)/max(.01,dot(delta,delta)),0.,1.);
-    float fade=(1.-smoothstep(2.,5.,length(q-u*delta))) * smoothstep(0.,.75,-g);
+    vec2 delta=putting.xy-pin;
+    float u=clamp(dot(q-pin,delta)/max(.01,dot(delta,delta)),0.,1.);
+    float fade=(1.-smoothstep(2.,5.,length(q-pin-u*delta))) * smoothstep(0.,.75,-g);
     vec2 grid=q/1.5, width=fwidth(grid);
     vec2 cell=fract(grid+.5)-.5;
     vec2 lines=1.-smoothstep(vec2(0.),width*1.15,abs(cell));
@@ -94,6 +94,7 @@ function terrain(scene, h, putting) {
           putting: { value: putting },
           shade: { value: shade },
           warm: { value: h.dusk || 0 },
+          pin: { value: new T.Vector2(h.pinX,h.pinZ) },
           lengthZ: { value: h.length },
         },
         vertexShader,

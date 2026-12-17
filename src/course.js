@@ -9,7 +9,7 @@ import { alpineSky } from './sky'
 import { height, clamp, rad, holes } from './holes'
 import { sample, isPutt, cupRadius } from './physics'
 import { teeLift } from './clubs'
-import { contactMs, phoneContactMs } from './shotTime.js'
+import { contactMs, phoneContactMs, playbackTime } from './shotTime.js'
 import { swingAngle } from './swing'
 const V = (...v) => new T.Vector3(...v)
 // Opening crane shots, in yards. Start beside and above the tee line,
@@ -28,10 +28,12 @@ const openings = [
 ]
 
 function flyIn(h, progress, camera, look) {
-  const [side, ahead, lift, tx, tz] = openings[holes.indexOf(h)]
+  const [side, ahead, lift, tx, tz] = openings[h.index ?? holes.indexOf(h)]
   const mix = 1 - T.MathUtils.smoothstep(progress, 0, 1)
   const start = V(side, height(h, 0, h.length) + lift, h.length - ahead)
-  const direction = V(tx, height(h, tx, tz), tz).sub(start).normalize()
+  const direction = V(tx, height(h, tx, tz), tz)
+    .sub(start)
+    .normalize()
   // Blend directions, since the aerial target can be hundreds of yards
   // farther away than the normal aiming point. Center before descending.
   look.sub(camera.position).normalize().lerp(direction, mix)
@@ -95,10 +97,7 @@ export async function course(el) {
   let rollingShot = null
   const shade = mesh(new T.CircleGeometry(1, 30), 0x14350a, { transparent: true, opacity: 0.47 })
   shade.rotation.x = -Math.PI / 2
-  const bag = new T.Mesh(
-    models.GolfBag,
-    equipmentMaterial('GolfBag', models.GolfBag),
-  )
+  const bag = new T.Mesh(models.GolfBag, equipmentMaterial('GolfBag', models.GolfBag))
   bag.castShadow = true
   scene.add(bag)
   bag.scale.setScalar(0.92)
@@ -152,15 +151,16 @@ export async function course(el) {
     terrain = new T.Group()
     scene.add(terrain)
     time = landscape(terrain, h)
-    sky.material.uniforms.yaw.value = 0.29 + holes.indexOf(h) * 0.133
+    sky.material.uniforms.yaw.value = 0.29 + (h.index ?? holes.indexOf(h)) * 0.133
     sky.material.uniforms.dusk.value = h.dusk || 0
     sun.color.set(0xfff0cd).lerp(new T.Color(0xffad6d), h.dusk || 0)
     scene.fog.color.set(0xbce8ff).lerp(new T.Color(0xffd5ae), h.dusk || 0)
-    const ground = height(h, 0, 0)
-    pin.position.set(0, ground + 2, 0)
+    const { pinX: px = 0, pinZ: pz = 0 } = h
+    const ground = height(h, px, pz)
+    pin.position.set(px, ground + 2, pz)
     flag.position.set(1.065, ground + 3.39, 0)
-    cup.position.set(0, ground + 0.006, 0)
-    rim.position.set(0, ground + 0.016, 0)
+    cup.position.set(px, ground + 0.006, pz)
+    rim.position.set(px, ground + 0.016, pz)
     for (const [m, x, y] of markers) m.position.set(x, height(h, x, h.length) + y, h.length - 0.17)
     bag.position.set(3.18, height(h, 3.18, h.length - 2.18), h.length - 2.18)
     last = null
@@ -179,15 +179,17 @@ export async function course(el) {
     scoutMix = clamp(scoutMix + dt * (scout ? 1.55 : -3.2), 0, 1)
     const fly = T.MathUtils.smoothstep(scoutMix, 0, 1)
     if (h !== active) prepare(h)
-    const D = Math.hypot(x, z),
+    const { pinX: px = 0, pinZ: pz = 0 } = h
+    const D = Math.hypot(x - px, z - pz),
       tee = z === h.length && x === 0,
       liftAtTee = tee ? teeLift(ci) : 0,
       putt = isPutt(ci),
       ground = height(h, x, z)
-    const bearing = Math.atan2(-x, z),
+    const bearing = Math.atan2(px - x, z - pz),
       a = bearing + angle * rad
     const age = t - s.swingAt
     const impact = age - (s.releasedFrom === null ? contactMs : phoneContactMs)
+    player.hat(s.hat)
     player.body.position.set(x, ground + 0.012, z)
     player.body.rotation.y = -a
     sun.position.set(x + 7, ground + 10, z + 4)
@@ -200,7 +202,8 @@ export async function course(el) {
       v.needsUpdate = true
       last = { x, z }
     }
-    const u = f ? clamp(impact / f.dur, 0, 1) : 0,
+    const elapsed = f ? playbackTime(f, impact) : impact
+    const u = f ? clamp(elapsed / f.dur, 0, 1) : 0,
       p = f ? sample(f, u) : V(x, ground, z)
     const air = p.y - Math.max(0, height(h, p.x, p.z)),
       follow = f && !putt ? T.MathUtils.smoothstep(u, 0.018, 0.25) : 0
@@ -212,7 +215,7 @@ export async function course(el) {
       liftAtTee,
       s.liveBackswing === null ? impact : -Infinity,
     )
-    particles(f, impact)
+    particles(f, impact, s.reduced)
     post.visible = tee
     if (tee) {
       const top = liftAtTee + clearance
@@ -222,7 +225,7 @@ export async function course(el) {
     const r = ballRadius + clamp(air * 0.009, 0, 0.115)
     // Roll without slipping. The axis follows each change of heading across
     // the green, and the angle depends on distance rather than frame count.
-    if (f && impact >= f.airTime) {
+    if (f && elapsed >= f.airTime) {
       if (rollingShot !== f) {
         lastRoll.copy(f.path[f.rollAt])
         rollingShot = f
@@ -256,6 +259,15 @@ export async function course(el) {
         chase = Math.min(20, 7 + travel * 0.065) * narrow
       const zoom = 1 - 0.52 * T.MathUtils.smoothstep(u, 0.61, 1)
       const next = p.clone().addScaledVector(back, chase * zoom)
+      if (!s.reduced) {
+        // Sweep to the side on long drives and descend alongside the first bounce.
+        const sweep =
+          T.MathUtils.smoothstep(travel, 100, 220) * Math.sin(Math.PI * T.MathUtils.smoothstep(u, 0.23, 0.78))
+        const landing = T.MathUtils.smoothstep(elapsed / f.airTime, 0.72, 1)
+        const side = V(back.z, 0, -back.x)
+        next.addScaledVector(side, chase * (sweep * 0.92 + landing * 0.32))
+        next.y -= chase * zoom * landing * 0.23
+      }
       next.y += chase * zoom * 0.52 + Math.min(air * 0.26, 5)
       next.y = Math.max(next.y, height(h, next.x, next.z) + 2.7)
       camera.position.lerp(next, follow)
@@ -265,6 +277,22 @@ export async function course(el) {
       camera.position.y = Math.max(camera.position.y, p.y + track * up * 0.61)
       look.lerp(p.clone().addScaledVector(back, -3), track)
     }
+    // Cut to a low sideline lens for close calls. Keep both ball and cup in frame.
+    if (f?.drama && impact >= f.drama.start && impact >= 0) {
+      const hole = V(px, height(h, px, pz) + 0.05, pz)
+      const span = p.distanceTo(hole)
+      const range = Math.max(1.65, span * 2.1) * narrow
+      look.copy(hole).lerp(ball.position, 0.5)
+      camera.position
+        .copy(look)
+        .addScaledVector(back, 0.5 * range)
+        .addScaledVector(V(back.z, 0, -back.x), 0.88 * range)
+      camera.position.y = Math.max(
+        look.y + 0.22 * range,
+        height(h, camera.position.x, camera.position.z) + 0.26,
+      )
+      player.body.visible = false
+    }
     // Center the scout camera on first contact, including wind drift.
     const introducing = s.intro != null && !done && !f
     ring.visible = fly > 0.94 && !f && !done && !putt && !introducing
@@ -272,7 +300,7 @@ export async function course(el) {
       flyIn(h, s.intro, camera, look)
     } else if (fly > 0 && putt && !done) {
       // Frame the ball and cup without aiming the camera at the predicted finish.
-      const mid = V(x / 2, (ground + height(h, 0, 0)) / 2, z / 2)
+      const mid = V((x + px) / 2, (ground + height(h, px, pz)) / 2, (z + pz) / 2)
       const lift = Math.max(7.5, D * 2.52) * narrow
       const view = mid.clone().addScaledVector(back, lift * 0.38)
       view.y += lift
@@ -302,6 +330,22 @@ export async function course(el) {
       const offset = portrait ? 0 : Math.min(1.64, 1.4 * camera.aspect * 0.56)
       camera.position.set(-0.84 + offset, 3.53, portrait ? 4.85 : 4.26)
       look.set(-0.84 + offset, portrait ? 2.33 : 3.24, 0)
+      const shift = V(px, height(h, px, pz) - 2.2, pz)
+      const headroom = s.hat === 4 || s.hat === 3 ? 0.19 : 0
+      camera.position.y += headroom
+      look.y += headroom
+      for (const obj of [player.body, sun.target, sun, camera]) obj.position.add(shift)
+      look.add(shift)
+      if (!s.reduced && s.over <= -2) {
+        const age = Math.max(0, t - s.swingAt)
+        const phase = age * 0.006
+        player.body.position.y += Math.abs(Math.sin(phase)) * (s.ace ? 0.24 : 0.11)
+        camera.position.x += 0.32 * Math.sin(age * 0.0016)
+        const twist = 0.12 * Math.sin(phase)
+        player.body.rotation.y += twist
+        player.body.position.x += 1.4 * (Math.cos(turn + twist) - Math.cos(turn))
+        player.body.position.z -= 1.4 * (Math.sin(turn + twist) - Math.sin(turn))
+      }
     }
     camera.lookAt(look)
     camera.updateMatrixWorld()
@@ -355,12 +399,16 @@ export async function course(el) {
       }
       dots.instanceMatrix.needsUpdate = true
     }
-    trail.visible = !!f && !putt && u > 0 && u < 1
+    trail.visible =
+      !!f && !putt && u > 0 && u < 1 && (!f.drama || impact < f.drama.start) && elapsed < f.airTime
     if (trail.visible) {
+      trail.material.color.setHex(f.perfect ? 0xffbb18 : 0xfffdce)
+      trail.material.opacity =
+        (f.perfect ? 0.96 : 0.72) * (1 - T.MathUtils.smoothstep(elapsed / f.airTime, 0.87, 1))
       for (let i = 0; i < 28; i++) {
-        tmp.position.copy(sample(f, u - i * 0.00118))
-        tmp.position.y += r + 0.025
-        tmp.scale.setScalar((1 - i / 28) * r * 0.87)
+        tmp.position.copy(sample(f, u - i * (f.perfect ? 0.0022 : 0.00118)))
+        tmp.position.y += r + clearance
+        tmp.scale.setScalar((1 - i / 28) * r * (f.perfect ? 0.91 : 0.78))
         tmp.updateMatrix()
         trail.setMatrixAt(i, tmp.matrix)
       }
@@ -370,12 +418,12 @@ export async function course(el) {
     for (let i = 0; i < pos.count; i++)
       pos.setZ(i, 0.18 * Math.sin(pos.getX(i) * 3 - t * 0.005) * (pos.getX(i) + 1.065))
     pos.needsUpdate = true
-    flag.visible = pin.visible = !done && D > 26
+    flag.visible = pin.visible = !done && D > 26 && !(f && Math.hypot(p.x - px, p.z - pz) < 5)
     flag.rotation.y = -bearing
-    flag.position.set(1.065 * Math.cos(bearing), 5.59, 1.065 * Math.sin(bearing))
+    flag.position.set(px + 1.065 * Math.cos(bearing), pin.position.y + 1.39, pz + 1.065 * Math.sin(bearing))
     time(t / 1000, x, z, putt && !f && !done && !introducing)
     renderer.render(scene, camera)
-    const pinScreen = V(0, height(h, 0, 0) + (pin.visible ? 4.2 : 0.18), 0).project(camera)
+    const pinScreen = V(px, height(h, px, pz) + (pin.visible ? 4.2 : 0.18), pz).project(camera)
     return {
       behind: pinScreen.z > 1 || Math.abs(pinScreen.x) > 1 || Math.abs(pinScreen.y) > 1,
       left: (pinScreen.x + 1) * 50,

@@ -5,7 +5,7 @@ import { height, holes } from './holes'
 
 // Animated landmarks sit outside the intended line of play.
 export function resort(scene, h, shadow) {
-  const number = holes.indexOf(h) + 1,
+  const number = (h.index ?? holes.indexOf(h)) + 1,
     animations = []
   const material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   function model(name, x, y, z, scale = 1, turn = 0) {

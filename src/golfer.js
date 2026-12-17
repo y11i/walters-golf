@@ -1,4 +1,5 @@
 import { equipmentMaterial, texture, wardrobe } from './materials'
+import { wardrobeHats } from './hats'
 import * as T from 'three'
 import { models } from './models'
 const V = (...a) => new T.Vector3(...a),
@@ -79,9 +80,7 @@ export function golfer(scene, ballMaterial) {
     polo.rotation.set(-sweep * 0.13, turn, -0.433 + lift * 0.045, 'YZX')
     const waist = V(-1.275, 0.75 + breath * 0.5, -sweep * 0.05)
     polo.position.copy(waist).add(V(0, 0.288, 0).applyQuaternion(polo.quaternion))
-    head.position
-      .copy(polo.position)
-      .add(V(0.119, 0.598 + breath * 0.5, 0).applyQuaternion(polo.quaternion))
+    head.position.copy(polo.position).add(V(0.119, 0.598 + breath * 0.5, 0).applyQuaternion(polo.quaternion))
     head.rotation.set(0, turn * 0.4, -0.36 + lift * 0.065 + breath)
     // Keep the grip outside the head on both arcs, including the high finish.
     const reach = Math.sign(theta) * T.MathUtils.smoothstep(Math.abs(theta), 0.54, 2.2)
@@ -121,6 +120,7 @@ export function golfer(scene, ballMaterial) {
     if (cheer) freeHand.position.set(-1.231, 1.49 + nod * 0.047, -0.53 + 0.095 * Math.sin(t * 0.008))
     else freeHand.position.set(-1.26, 0.866 - nod * 0.011, -0.326)
   }
+  animate.hat = wardrobeHats(head)
   animate.body = body
   return animate
 }

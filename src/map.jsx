@@ -1,6 +1,6 @@
 import React from 'react'
 import { lie, center } from './holes'
-const maps = new Map()
+const maps = new WeakMap()
 function paint(h) {
   if (maps.has(h)) return maps.get(h)
   const canvas = document.createElement('canvas')
@@ -61,7 +61,7 @@ function paint(h) {
 export function HoleMap({ h, x, z, preview, players, active, onOpen }) {
   const { url, point } = paint(h),
     [u, v] = point(x, z),
-    [px, py] = point(0, 0)
+    [px, py] = point(h.pinX ?? 0, h.pinZ ?? 0)
   const [tx, ty] = preview?.landing ? point(preview.landing.x, preview.landing.z) : [u, v]
   const route = React.useMemo(() => {
     if (!preview?.landing) return ''

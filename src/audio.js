@@ -144,7 +144,7 @@ function playSample(type, when, volume, pitch) {
 }
 export function swingSound(ci, p, shot, windup = contactMs) {
   if (!ctx || muted) return
-  quietUntil = ctx.currentTime + 1 + (shot?.dur || 0) / 1000
+  quietUntil = ctx.currentTime + 1 + (shot?.duration || shot?.dur || 0) / 1000
   const type = contactType(ci),
     putt = type === 'putter'
   const strength = Math.sqrt(Math.min(p, 1))
@@ -163,6 +163,16 @@ export function swingSound(ci, p, shot, windup = contactMs) {
   const volume = putt ? 0.56 : type === 'wood' ? 0.82 : 0.77
   const pitch = (putt ? 0.94 : ci === 0 ? 0.96 : ci >= 9 ? 1.1 : 1) * (0.9 + 0.1 * strength)
   playSample(type, contactAt, volume * (0.31 + 0.69 * strength), pitch)
+  if(shot.perfect){
+    rush(3600,.105,putt?.055:.23,impact,.004,1150)
+    note(1318,.32,.038,impact+.015)
+    note(1976,.36,.026,impact+.065)
+  }
+  if(shot.drama){
+    const peak=impact+eventTime(shot,shot.drama.index)/1000
+    crowd(Math.max(0,peak-.54),.54,145,255)
+    if(!shot.sink) crowd(peak+.05,.66,208,102)
+  }
   if (shot.sink) {
     // Enter the liner first, then reach the bottom as the ball disappears.
     playSample('cup', contactAt + eventTime(shot, shot.cupAt) / 1000 + 0.064, 0.79, 1)
@@ -185,14 +195,31 @@ export function swingSound(ci, p, shot, windup = contactMs) {
       rush(340, 0.2, 0.108 * strength, at(second.index), 0.012, 160)
   }
   if (shot.penalty === 'Water') {
-    rush(380, 0.98, 0.58, impact + shot.dur / 1000, 0.08, 2050)
-    rush(1660, 0.86, 0.19, impact + shot.dur / 1000 + 0.16, 0.145, 370)
+    rush(380, 0.98, 0.58, impact + shot.duration / 1000, 0.08, 2050)
+    rush(1660, 0.86, 0.19, impact + shot.duration / 1000 + 0.16, 0.145, 370)
   }
 }
-export function finishSound(over, last) {
+// Slightly detuned groups swell in pitch on a close approach and fall on a miss.
+function crowd(wait,d,from,to) {
+  rush(780,d+.28,.13,wait,d*.6,1300)
+  for(let i=0;i<12;i++){
+    const voice=ctx.createOscillator(),start=wait+Math.random()*.08
+    const pitch=(.89+Math.random()*.22)*(i%3===0?2:1)
+    voice.type='triangle'
+    voice.frequency.setValueAtTime(from*pitch,ctx.currentTime+start)
+    voice.frequency.exponentialRampToValueAtTime(to*pitch,ctx.currentTime+start+d)
+    envelope(voice,d+.22,.009,start,d*.59)
+  }
+}
+export function finishSound(over, last, ace=false) {
   if (!ctx || muted) return
   quietUntil = ctx.currentTime + 2
-  const notes = last
+  if(over<0){
+    crowd(0,.92,195,385)
+    const count=ace?64:over<=-2?42:21
+    for(let i=0;i<count;i++) rush(920+Math.random()*1200,.13,.084,.12+i*.024+Math.random()*.09)
+  }
+  const notes = ace ? [392,523,659,784,1046,1318,1568,2093,1568,2093] : over<=-2 ? [523,659,784,1046,988,1175,1568] : last
     ? [392, 494, 587, 784, 988, 1175, 1568]
     : over < 0
       ? [523, 659, 784, 1046, 1318]

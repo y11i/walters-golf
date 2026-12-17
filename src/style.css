@@ -1182,7 +1182,7 @@ nav {
 .hole, .tools, .club, .aim, .play button, .play > span, .pinLabel span,
 .flightProfile, .meter, article, .toast:not(.risk) {
   border-radius: 0;
-  background: #10373af5;
+  background: #10373acc;
   box-shadow: 0 0 0 2px var(--ink), 3px 4px var(--ink), inset 0 2px #ffffff33;
   color: var(--paper);
 }
@@ -1229,6 +1229,7 @@ kbd, .track, .fill, .ticks, article button, table {border-radius: 0}
 kbd {box-shadow: 0 2px currentColor}
 .fill:not(.over) {background: var(--gold)}
 .overlay {backdrop-filter: none; background: #031d24a1}
+.meter, article {background: #10373af5}
 article {border: 2px solid var(--paper)}
 article h2 {color: var(--gold)}
 tr:first-child {background: var(--ink)}
@@ -1266,3 +1267,50 @@ table {background: var(--paper); color: var(--ink)}
   padding: 7px 2px;
   border-radius: 0;
 }
+
+.sweet {
+  position:absolute; top:-2px; bottom:-2px;
+  background:#ffcb24aa; border:1px solid #fff5a8; box-shadow:0 0 8px #ffc42a;
+}
+.perfect {
+  position:absolute; left:50%; top:23%; pointer-events:none;
+  font:italic clamp(38px,6vw,78px)/1 var(--display);
+  text-transform:uppercase; color:#ffed69;
+  text-shadow:0 3px #b66014, 0 5px #122d42, 2px 0 #122d42,-2px 0 #122d42;
+  transform:translateX(-50%) rotate(-5deg);
+  animation:perfect .78s ease-out both;
+}
+@keyframes perfect {
+  0% {scale:.5;opacity:0}
+  18% {scale:1.12;opacity:1}
+  36%,72% {scale:1;opacity:1}
+  100% {translate:0 -25px;opacity:0}
+}
+.perfect { transform-origin:left }
+.firework {
+  position:absolute; width:7px;height:7px; border-radius:50%;
+  box-shadow:0 -72px,36px -62px,62px -36px,72px 0,62px 36px,36px 62px,0 72px,-36px 62px,-62px 36px,-72px 0,-62px -36px,-36px -62px,32px 32px,-32px 32px,32px -32px,-32px -32px;
+  animation:bloom 1.3s ease-out both;
+}
+@keyframes bloom {
+  from {transform:scale(.02)}
+  55% {opacity:1}
+  to {transform:translateY(32px) scale(1.45);opacity:0}
+}
+.records {margin:15px 0;background:#001c2966;padding:12px 6px}
+.bests,.holeBests,.hatPicker {display:flex; align-items:center; justify-content:center;gap:6px}
+.bests {font-size:14px;margin:10px 0;align-items:start}
+.bests span {flex:1}
+.bests b {display:block;color:var(--gold);font:24px var(--display)}
+.holeBests {font-size:14px}
+.holeBests b {background:#ffffff17; min-width:5%;padding:2px}
+.hatPicker {flex-wrap:wrap}
+.hatPicker button {font-size:15px;padding:7px 10px}
+.hatPicker button[aria-pressed=true] {color:var(--deep);background:var(--gold)}
+@media(prefers-reduced-motion:reduce){.perfect{animation:none}}
+.locker { margin-top:14px; }
+.locker summary {cursor:pointer; color:var(--gold); font-weight:700; padding:8px; background:#ffffff14}
+@media(min-width:1050px){
+  .scoreMenu:has(.locker[open]) {justify-self:end; margin-right:4vw; width:min(56vw,570px)}
+}
+.hatPicker small {display:block; max-width:105px; overflow-wrap:anywhere; opacity:.86}

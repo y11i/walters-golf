@@ -5,7 +5,7 @@ export function teeOrder(players, hole) {
   return order
 }
 
-export function nextPlayer(players, hole, last) {
+export function nextPlayer(players, hole, last, { pinX = 0, pinZ = 0 } = {}) {
   const tee = teeOrder(players, hole).find((i) => !players[i].done && !players[i].n)
   if (tee !== undefined) return tee
   // Rotate exact ties, including two penalties that return both balls to the tee.
@@ -14,7 +14,7 @@ export function nextPlayer(players, hole, last) {
   for (let step = 1; step <= players.length; step++) {
     const i = (last + step) % players.length
     const p = players[i]
-    const distance = Math.hypot(p.x, p.z)
+    const distance = Math.hypot(p.x - pinX, p.z - pinZ)
     if (!p.done && distance > farthest) {
       next = i
       farthest = distance
