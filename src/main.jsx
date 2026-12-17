@@ -1,0 +1,1601 @@
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { sensor, controllerCurve, phonePower, puttPower, faceOffset, screenUp } from './motion'
+import {
+  backswingAngle,
+  chargePower,
+  meterPower,
+  safePower,
+  percent,
+  powerLimit,
+  resolveSwing,
+} from './swing'
+import qrcode from 'qrcode-generator'
+import { holes, lie, clamp, par, rad, shotWind } from './holes'
+import { clubs, bag, range, isPutt, putter, puttYards } from './clubs'
+import { HoleMap } from './map'
+import { shotFeedback } from './rewards.js'
+import { setAmbience, rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
+import { contactMs, phoneContactMs } from './shotTime.js'
+import './style.css'
+import { nextPlayer, teeOrder, strokes, winners } from './multiplayer'
+import { controllerLink } from './controllerLink'
+const phonePoseTimeout = 240
+let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
+const params = new URLSearchParams(location.search),
+  phone = params.has('remote'),
+  room = params.get('remote') || crypto.randomUUID()
+const root = createRoot(document.getElementById('root'))
+const score = (v) => (v === 0 ? 'E' : v > 0 ? '+' + v : '−' + Math.abs(v))
+const pad = (v) => String(v).padStart(2, '0')
+const yd = (v) => +v.toFixed(1) + ' yd'
+const resultName = (n, par) =>
+  n === 1
+    ? 'Hole in one!'
+    : {
+        '-3': 'Albatross!',
+        '-2': 'Eagle!',
+        '-1': 'Birdie!',
+        0: 'Par!',
+        1: 'Bogey',
+        2: 'Double bogey',
+        3: 'Triple bogey',
+      }[n - par] || n + ' strokes'
+let swingAt = -5000,
+  swingPower = 0,
+  releasedFrom = null,
+  liveBackswing = 0,
+  phoneBackswing = 0,
+  phonePoseAt = -Infinity,
+  hi = 0,
+  h = holes[0],
+  wind = shotWind(h),
+  x = 0,
+  z = h.length,
+  angle = 0,
+  n = 0,
+  done = false,
+  flight = null,
+  level = 0,
+  mark = null,
+  held = 0,
+  training = false,
+  ci = 7,
+  notice = '',
+  reaction = null,
+  until = 0,
+  armed = false
+let loadError = false,
+  scout = false,
+  scores = [],
+  panel = phone ? '' : 'title',
+  introStart = null,
+  flyovers = localStorage.waltersFlyovers !== 'off',
+  screen = {},
+  target = 0,
+  preview = null,
+  ready = false,
+  best = +(localStorage.waltersBest || 0)
+const d = () => Math.hypot(x, z),
+  surface = () => lie(h, x, z),
+  cap = () => range(ci, surface())
+const relative = () => scores.reduce((s, n, i) => s + n - holes[i].par, 0)
+const total = () => scores.reduce((s, n) => s + n, 0)
+let players = [{ name: 'Player 1', scores: [] }],
+  active = 0,
+  turn = 0
+const links = []
+const multi = () => players.length > 1
+const seat = () => links[active]
+let draft = null,
+  pairing = -1
+function snapshot() {
+  return { ...players[active], x, z, n, scores, done, ci, angle }
+}
+function takeTurn(index) {
+  active = index
+  turn++
+  ;({ x, z, n, scores, done, ci, angle } = players[index])
+  phonePoseAt = -Infinity
+  liveBackswing = lastLive = 0
+  swingAt = -5000
+  token = ''
+  select()
+}
+function update() {
+  if (phone) return
+  links.forEach((link, i) =>
+    link.send({
+      state: true,
+      turn,
+      name: draft ? draft[i] || 'Player ' + (i + 1) : multi() ? players[i].name : '',
+      waiting: draft
+        ? 'Setting up round'
+        : i !== active
+          ? done
+            ? 'Hole complete'
+            : players[active].name + ' to play'
+          : '',
+      ci,
+      angle,
+      n,
+      d: d(),
+      done,
+      presentation: panel === 'title' || panel === 'intro' ? panel : '',
+      busy: !!flight || !!panel,
+      hole: hi + 1,
+      cap: cap(),
+      green: surface() === 'Green',
+      last: hi === 8,
+    }),
+  )
+}
+function msg(t, ms = 2000) {
+  reaction = null
+  notice = t
+  until = performance.now() + ms
+}
+function save() {
+  players[active] = snapshot()
+  localStorage.waltersAlpine = JSON.stringify({ hi, wind, players, active })
+}
+function refreshGuide() {
+  // A previous rehearsal's distance or hazard no longer applies after aiming or changing clubs.
+  if (notice.startsWith('Practice')) until = 0
+  preview = null
+  target = targetPower(h, x, z, angle, ci)
+}
+function select() {
+  level = 0
+  mark = null
+  refreshGuide()
+}
+function recommend() {
+  const rec = caddie(h, x, z)
+  ci = rec.ci
+  angle = rec.angle
+  select()
+}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+function enterCourse(showIntro) {
+  panel = showIntro && flyovers && !reducedMotion.matches ? 'intro' : ''
+  introStart = null
+  setAmbience(hi, wind[0])
+  update()
+}
+function play() {
+  unlock()
+  if (done && hi < holes.length - 1) startHole(hi + 1)
+  else if (done) openPanel('')
+  else {
+    save()
+    enterCourse(players.every((p) => !p.n))
+  }
+}
+function startHole(i, showIntro = true) {
+  scout = false
+  phonePoseAt = -Infinity
+  liveBackswing = 0
+  hi = i
+  h = holes[i]
+  wind = shotWind(h)
+  x = 0
+  z = h.length
+  n = 0
+  done = false
+  panel = ''
+  scores = []
+  flight = null
+  reaction = null
+  until = 0
+  swingAt = -5000
+  recommend()
+  players = players.map((p) => ({ name: p.name, scores: p.scores.slice(0, i), x, z, n, done, ci, angle }))
+  takeTurn(teeOrder(players, i)[0])
+  save()
+  enterCourse(showIntro)
+}
+function restore() {
+  try {
+    const data = JSON.parse(localStorage.waltersAlpine)
+    const list = data.players ?? [{ ...data, name: 'Player 1' }]
+    const index = data.active ?? 0
+    if (
+      !Number.isInteger(data.hi) ||
+      !holes[data.hi] ||
+      !Array.isArray(list) ||
+      list.length > 4 ||
+      !Number.isInteger(index) ||
+      !list[index]
+    )
+      throw Error()
+    for (const p of list) {
+      if (p.ci === 15 || p.ci === 16) p.ci = putter
+      if (
+        !clubs[p.ci] ||
+        typeof p.name !== 'string' ||
+        typeof p.done !== 'boolean' ||
+        !Array.isArray(p.scores) ||
+        p.scores.length !== data.hi + Number(p.done) ||
+        ![p.x, p.z, p.n, p.angle, ...p.scores].every(Number.isFinite)
+      )
+        throw Error()
+      p.angle = clamp(Math.round(p.angle), -70, 70)
+    }
+    if (list[index].done && !list.every((p) => p.done)) throw Error()
+    hi = data.hi
+    h = holes[hi]
+    players = list
+    ensureLinks(players.length)
+    if (players.some((p) => !p.done && lie(h, p.x, p.z) === 'Water')) {
+      startHole(hi, false)
+      panel = 'title'
+      return
+    }
+    for (const p of players)
+      if (!p.done && !bag(lie(h, p.x, p.z)).includes(p.ci)) {
+        const rec = caddie(h, p.x, p.z)
+        p.ci = rec.ci
+        p.angle = rec.angle
+      }
+    wind =
+      Array.isArray(data.wind) && data.wind.length === 2 && data.wind.every(Number.isFinite)
+        ? data.wind
+        : shotWind(h)
+    takeTurn(index)
+    return
+  } catch {}
+  select()
+}
+function openPanel(p) {
+  if (flight || held || armed || !ready) return
+  phonePoseAt = -Infinity
+  panel = p
+  if (p !== 'pair' && p !== 'setup') pairing = -1
+  update()
+  draw()
+}
+function change(k) {
+  if (flight || held || armed || !ready) return
+  phonePoseAt = -Infinity
+  if (panel === 'title' && k === 'play') return play()
+  if (panel === 'intro' && k === 'skip') return openPanel('')
+  if (panel) return
+  if (k === 'next' && done) {
+    startHole((hi + 1) % holes.length)
+    return
+  }
+  if (k === 'reset') {
+    startHole(hi, false)
+    return
+  }
+  if (done) return
+  if (k === 'camera') {
+    scout = !scout
+    until = 0
+    return
+  }
+  if (k === 'club' || k === 'prev') {
+    const a = bag(surface())
+    if (a.length === 1) return
+    ci = a[(a.indexOf(ci) + (k === 'prev' ? -1 : 1) + a.length) % a.length]
+    select()
+  }
+  if (typeof k === 'number' && Number.isFinite(k)) {
+    // An older paired phone can still send ±0.5. Each press is one step.
+    angle = clamp(angle + Math.sign(k), -70, 70)
+    refreshGuide()
+  }
+  save()
+  update()
+}
+function missText(degrees) {
+  if (Math.abs(degrees) < 0.05) return 'On line'
+  return Math.abs(degrees).toFixed(1) + '° ' + (degrees < 0 ? 'left' : 'right')
+}
+function strike(p, practice, motion = null) {
+  if (!ready || done || panel || flight || !Number.isFinite(p)) return
+  scout = false
+  const { power, miss: randomMiss } = resolveSwing(p, ci)
+  const fromPhone = !!motion
+  const measured = !isPutt(ci) && Number.isFinite(motion?.twist)
+  const miss = randomMiss + (measured ? faceOffset(motion.twist) : 0)
+  const form = Number.isFinite(motion?.alignment) && motion.alignment < 0.85 ? 'Off plane' : ''
+  const direction =
+    power > safePower
+      ? missText(miss)
+      : measured
+        ? Math.abs(miss) >= 0.05
+          ? 'Twist ' + missText(miss)
+          : 'Square'
+        : ''
+  const feedback = [form, direction].filter(Boolean).join(' · ')
+  level = power
+  swingAt = performance.now()
+  releasedFrom = fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
+  const windup = releasedFrom === null ? contactMs : phoneContactMs
+  phonePoseAt = -Infinity
+  liveBackswing = 0
+  swingPower = Math.min(1, level)
+  if (practice) {
+    const trial = predictShot(h, x, z, angle + miss, ci, level)
+    const length = Math.hypot(trial.end.x - x, trial.end.z - z)
+    mark = level
+    const result = trial.penalty === 'Out' ? 'Out of bounds' : trial.penalty || yd(length)
+    const readout = feedback ? result + ' · ' + feedback : result
+    msg('Practice · ' + percent(level) + '% · ' + readout, 3100)
+    send({ rehearsal: readout, percent: percent(level) })
+    swingSound(ci, level, null, windup)
+    return
+  }
+  if (level < 0.002) return
+  flight = simulate(h, x, z, angle + miss, ci, level, true, wind)
+  flight.miss = miss
+  flight.feedback = feedback
+  if (fromPhone && level <= safePower && feedback) send({ feedback })
+  if (level > safePower) send({ overswing: percent(level), miss: feedback })
+  flight.t = swingAt
+  flight.windup = windup
+  swingSound(ci, level, flight, windup)
+  n++
+  armed = false
+  update()
+}
+function settle() {
+  const f = flight
+  flight = null
+  if (f.penalty) {
+    n++
+  } else {
+    x = f.end.x
+    z = f.end.z
+  }
+  reaction = shotFeedback({ flight: f, club: ci, strokes: n, par: h.par, surface: surface() })
+  notice = ''
+  until = performance.now() + 3400
+  if (f.sink || n >= h.par + 5) {
+    done = true
+    scores[hi] = n
+    if (f.sink) x = z = 0
+    finishSound(n - h.par, hi === 8)
+    if (!multi() && hi === 8 && (!best || total() < best)) {
+      best = total()
+      localStorage.waltersBest = String(best)
+    }
+  } else {
+    wind = shotWind(h)
+    setAmbience(hi, wind[0])
+    if (reaction.reward) rewardSound()
+    recommend()
+    if (!f.penalty && hi === 5 && d() > range(1, surface()) + 3 && d() < 352)
+      reaction.detail = 'Lay up before the pond'
+  }
+  if (multi()) {
+    players[active] = snapshot()
+    const next = nextPlayer(players, hi, active)
+    if (next !== -1) {
+      if (f.penalty) reaction.detail = '+1 penalty · Back to previous lie'
+      reaction.title =
+        players[active].name +
+        ' · ' +
+        (done ? (f.sink ? resultName(n, h.par) : 'Stroke limit') : reaction.title)
+      if (done) {
+        wind = shotWind(h)
+        setAmbience(hi, wind[0])
+      }
+      takeTurn(next)
+    }
+  }
+  save()
+  update()
+}
+function begin(pr) {
+  if (!ready || done || panel || flight || held || armed) return
+  phonePoseAt = -Infinity
+  scout = false
+  held = performance.now()
+  training = pr
+  until = 0
+  level = 0
+}
+function end(cancel = false) {
+  if (!held) return
+  const elapsed = performance.now() - held
+  held = 0
+  if (!cancel && elapsed < 85 && !training && d() > 26) {
+    level = mark ?? 0
+    msg('Hold to build power, then release', 2250)
+    return
+  }
+  if (!cancel) strike(chargePower(elapsed, ci, training), training)
+  else level = mark ?? 0
+}
+let token = '',
+  lastSignal = 0,
+  speed = 0,
+  debug = false,
+  enabled = false,
+  facingUp = null,
+  err = '',
+  remoteState = {},
+  result = '',
+  qrUrl = '',
+  status = '',
+  lastLive = 0
+const controller = sensor((o) => {
+  if (o.retry) result = 'Return too far off line · Try again'
+  if (o.missed) result = o.missed + ' · Try again'
+  if (o.speed !== undefined) {
+    speed = o.speed
+    lastLive = performance.now()
+  }
+  if (o.practice !== undefined || o.hit !== undefined) {
+    const p = Math.min(phonePower(o, remoteState.ci ?? 0), powerLimit(remoteState.ci ?? 0))
+    result =
+      (o.hit !== undefined ? 'Shot' : 'Practice') +
+      ' · ' +
+      percent(p) +
+      '% · ' +
+      yd(isPutt(remoteState.ci) ? puttYards(p) : p * (remoteState.cap ?? clubs[remoteState.ci ?? 0][1]))
+  }
+  if (o.hit !== undefined) status = 'Lift to reset'
+  if (seat().linked) send(o)
+}, controllerCurve)
+function send(o) {
+  if (phone && remoteState.waiting) return
+  seat().send(phone ? { ...o, turn: remoteState.turn } : o)
+}
+function release() {
+  status = ''
+  controller.cancel()
+}
+function ensureLinks(count) {
+  while (links.length > count) links.pop().close()
+  while (links.length < count)
+    links.push(controllerLink(links.length ? crypto.randomUUID() : room, phone, onLink, receive))
+}
+function onLink(link) {
+  if (link === seat()) {
+    armed = false
+    token = ''
+    speed = lastLive = 0
+    phonePoseAt = -Infinity
+    if (phone) {
+      release()
+      remoteState = {}
+      if (link.linked) send({ protocol: 3 })
+    }
+  }
+  update()
+}
+function receive(link, o, now) {
+  if (phone) {
+    if (o.feedback) result += ' · ' + o.feedback
+    if (o.overswing) result = 'Overswing · ' + o.miss
+    if (o.rehearsal) result = 'Practice · ' + Math.min(100, o.percent) + '% · ' + o.rehearsal
+    if (o.state) {
+      if (o.turn !== remoteState.turn || o.waiting !== remoteState.waiting) {
+        release()
+        result = ''
+      }
+      if (o.ci !== remoteState.ci || o.n < remoteState.n) result = ''
+      controller.setPutting(isPutt(o.ci))
+      remoteState = o
+    }
+    return
+  }
+  if (o.protocol !== 3) return
+  if (!link.current) {
+    link.current = true
+    if (pairing === links.indexOf(link)) {
+      pairing = -1
+      if (panel === 'pair') openPanel('')
+    }
+  }
+  if (link !== seat() || draft || (multi() && o.turn !== turn)) return
+  if (multi() && o.action === 'reset') return
+  if (o.cancel) {
+    armed = false
+    token = ''
+    phonePoseAt = -Infinity
+    if (!flight && !held) level = mark ?? 0
+  }
+  if (o.action !== undefined && !armed) {
+    change(o.action)
+    return
+  }
+  if (o.speed !== undefined) {
+    speed = o.speed
+    lastLive = now
+  }
+  if (done || flight || held || panel || !ready) return
+  if (o.retry || o.missed) msg(o.retry ? 'Return too far off line' : String(o.missed).slice(0, 40))
+  if (o.arm) {
+    armed = true
+    token = o.arm
+    phonePoseAt = -Infinity
+    until = 0
+    scout = false
+  }
+  if (Number.isFinite(o.backswing)) {
+    phoneBackswing = backswingAngle(o.backswing, isPutt(ci))
+    phonePoseAt = phoneBackswing ? now : -Infinity
+    if (phoneBackswing) scout = false
+  }
+  // Older phones may still report power using their saved calibration.
+  if (!Number.isFinite(o.peak)) return
+  if (Number.isFinite(o.puttArc) && !isPutt(ci)) return
+  const strength = phonePower(o, ci)
+  if (!armed && o.practice !== undefined) strike(strength, true, o)
+  if (armed && token === o.token && o.hit !== undefined) {
+    armed = false
+    token = ''
+    strike(strength, false, o)
+  }
+}
+ensureLinks(1)
+async function enable() {
+  try {
+    if (!window.DeviceMotionEvent) throw Error()
+    // Both permission requests must start during the Enable motion tap.
+    const [motion, orientation] = await Promise.allSettled([
+      DeviceMotionEvent.requestPermission?.() ?? 'granted',
+      window.DeviceOrientationEvent?.requestPermission?.() ?? 'granted',
+    ])
+    if (motion.value !== 'granted') throw Error()
+    if (orientation.value === 'granted') {
+      addEventListener('deviceorientation', (e) => {
+        const up = screenUp(e.beta, e.gamma)
+        if (up !== null) facingUp = up
+      })
+    }
+    enabled = true
+    err = ''
+    addEventListener('devicemotion', (e) => {
+      if (document.hidden || remoteState.waiting || !seat().linked) return
+      const r = e.rotationRate
+      let values = r && [r.alpha, r.beta, r.gamma]
+      const gyro = !!values && values.every(Number.isFinite)
+      if (!values || !values.some(Number.isFinite)) {
+        const a = e.acceleration
+        if (!a || a.x == null) return
+        values = [a.x, a.y, a.z].map((v) => v * 23)
+      }
+      const linear = e.acceleration
+      controller.sample(
+        values.map((v) => v || 0),
+        performance.now(),
+        gyro,
+        facingUp,
+        linear && [linear.x, linear.y],
+      )
+    })
+  } catch {
+    err = 'Open in Safari over HTTPS and allow motion access.'
+  }
+}
+function Phone() {
+  const s = remoteState,
+    { linked } = seat()
+  const stance = controller.stance()
+  const pad =
+    status === 'Lift to reset'
+      ? status
+      : isPutt(s.ci) && controller.pose
+        ? 'Back · ' + percent(puttPower(controller.pose)) + '%'
+        : stance === 'tilt'
+          ? 'Turn screen up'
+          : stance === 'settle'
+            ? 'Hold still'
+            : status
+              ? stance === 'ready'
+                ? isPutt(s.ci)
+                  ? 'Ready · Putt'
+                  : 'Ready · Swing'
+                : 'Keep holding'
+              : stance === 'swing'
+                ? 'Practice'
+                : isPutt(s.ci)
+                  ? 'Ready · Hold to putt'
+                  : 'Ready · Hold to shoot'
+  return (
+    <section className="remote">
+      <small>
+        {s.name || 'Walter’s Golf'} • {linked ? 'Linked' : 'Waiting for laptop'}
+      </small>
+      <h2>
+        {s.waiting ||
+          (s.presentation
+            ? 'Alpine Nine'
+            : s.done
+              ? s.last
+                ? 'Round complete'
+                : 'Hole complete'
+              : s.busy
+                ? 'Ball in play'
+                : s.state
+                  ? '#' + s.hole + ' · ' + clubs[s.ci][0] + ' · ' + yd(s.d) + ' · ' + s.angle + '°'
+                  : 'Controller')}
+      </h2>
+      <p>
+        {err ||
+          (enabled
+            ? isPutt(s.ci)
+              ? 'Screen up. Hold with your right thumb. Rock back and through smoothly. A longer backswing rolls farther.'
+              : 'Take your golf stance. Screen up, rear camera toward the ground. Hold the pad with your right thumb through impact.'
+            : 'Allow access to motion to start practicing.')}
+      </p>
+      {!enabled && <button onClick={enable}>Enable motion</button>}
+      {s.waiting ? (
+        <p>Waiting for your turn</p>
+      ) : (
+        <>
+          <button
+            className={'pad ' + (status && (stance === 'ready' || stance === 'swing') ? 'down' : '')}
+            disabled={!enabled || !linked || s.done || s.busy}
+            onPointerDown={(e) => {
+              if (status) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              status = 'Armed'
+              controller.press()
+            }}
+            onPointerUp={() => {
+              controller.lift()
+              status = ''
+            }}
+            onPointerCancel={() => {
+              if (status === 'Armed') {
+                result = 'Touch interrupted · Try again'
+                send({ missed: 'Touch interrupted' })
+              }
+              release()
+            }}
+            onLostPointerCapture={() => {
+              if (status) release()
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {enabled && linked ? pad : 'Hold to shoot'}
+          </button>
+          <div>
+            {enabled &&
+              (!lastLive || performance.now() - lastLive > 1500
+                ? 'Waiting for motion data'
+                : result ||
+                  (facingUp === null ? 'Tilt unavailable · Thumb off to practice' : 'Thumb off to practice'))}
+          </div>
+          <nav>
+            <button aria-label="Aim left" onClick={() => send({ action: -1 })}>
+              <Icon name="left" /> Aim
+            </button>
+            <button disabled={s.green} onClick={() => send({ action: 'club' })}>
+              {s.green ? 'Putter' : 'Club'}
+            </button>
+            <button aria-label="Aim right" onClick={() => send({ action: 1 })}>
+              Aim <Icon name="right" />
+            </button>
+          </nav>
+          <nav>
+            <button onClick={() => send({ action: 'camera' })}>View</button>
+            {(!s.name || s.presentation || s.done) && (
+              <button
+                onClick={() =>
+                  send({
+                    action:
+                      s.presentation === 'title'
+                        ? 'play'
+                        : s.presentation
+                          ? 'skip'
+                          : s.done
+                            ? 'next'
+                            : 'reset',
+                  })
+                }
+              >
+                {s.presentation === 'title'
+                  ? 'Open round'
+                  : s.presentation
+                    ? 'Skip'
+                    : s.done
+                      ? s.last
+                        ? 'Play again'
+                        : 'Next hole'
+                      : 'Replay'}
+              </button>
+            )}
+          </nav>
+        </>
+      )}
+    </section>
+  )
+}
+let qrSvg = ''
+async function pair(index = active) {
+  const link = links[index],
+    source = panel
+  let { origin } = await (await fetch('/pair-config')).json()
+  if (panel !== source || flight || held || armed || link !== links[index] || (!draft && index !== active))
+    return
+  pairing = index
+  link.start()
+  qrUrl = (origin || location.origin) + '/?v=5&remote=' + link.room
+  const code = qrcode(0, 'M')
+  code.addData(qrUrl)
+  code.make()
+  qrSvg = code.createSvgTag(5, 4)
+  if (!draft) openPanel('pair')
+}
+const hold = (pr) => ({
+  onPointerDown: (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    begin(pr)
+  },
+  onPointerUp: () => end(),
+  onPointerCancel: () => end(true),
+  onLostPointerCapture: () => end(true),
+})
+function Icon({ name }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {name === 'phone' ? (
+        <>
+          <rect x="5.5" y="2" width="13" height="20" rx="2.6" />
+          <path d="M11 18.8h2" />
+        </>
+      ) : name === 'sound' ? (
+        <>
+          <path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3Z" />
+          {muted ? <path d="m16 10 5 5m0-5-5 5" /> : <path d="M16 8q4 4 0 8m3-11q6 7 0 14" />}
+        </>
+      ) : name === 'pause' ? (
+        <path strokeWidth="4.5" d="M8 5v14m8-14v14" />
+      ) : name === 'left' || name === 'right' ? (
+        <path d={name === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
+      ) : (
+        <path d="M6 6l12 12M18 6 6 18" />
+      )}
+    </svg>
+  )
+}
+function Logo() {
+  return (
+    <div className="logo">
+      Walter’s <i>Golf</i>
+    </div>
+  )
+}
+function setup() {
+  draft = multi() ? players.map((p) => p.name) : ['', '']
+  pairing = -1
+  ensureLinks(draft.length)
+  openPanel('setup')
+}
+function cancelSetup() {
+  draft = null
+  pairing = -1
+  ensureLinks(players.length)
+  openPanel('title')
+}
+function startGroup() {
+  unlock()
+  players = draft.map((name, i) => ({ name: name.trim() || 'Player ' + (i + 1), scores: [] }))
+  draft = null
+  pairing = -1
+  ensureLinks(players.length)
+  startHole(0)
+}
+function Setup() {
+  return (
+    <div className="overlay">
+      <article className="setup">
+        <button className="close" aria-label="Cancel setup" onClick={cancelSetup}>
+          <Icon />
+        </button>
+        <div className="eyebrow">Alpine Nine</div>
+        <h2>{draft.length === 1 ? 'Solo round' : 'Multiplayer'}</h2>
+        <p>
+          Share the laptop or pair a phone for each player. Everyone tees off, then the farthest ball plays.
+        </p>
+        {draft.map((name, i) => (
+          <div key={i} className="seat">
+            <b>{i + 1}</b>
+            <input
+              aria-label={'Player ' + (i + 1)}
+              maxLength={14}
+              value={name}
+              placeholder={'Player ' + (i + 1)}
+              onChange={(e) => {
+                draft[i] = e.target.value
+                update()
+                draw()
+              }}
+            />
+            <button onClick={() => pair(i)}>{links[i].current ? '✓ Linked' : 'Pair phone'}</button>
+            {pairing === i && (
+              <div className="scan">
+                <a
+                  aria-label="Controller"
+                  href={qrUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  dangerouslySetInnerHTML={{ __html: qrSvg }}
+                />
+                <p>Scan with this player’s phone. Open in Safari and tap Enable motion.</p>
+                <button onClick={() => (pairing = -1)}>Hide code</button>
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="actions">
+          {draft.length < 4 && (
+            <button
+              onClick={() => {
+                draft.push('')
+                ensureLinks(Math.max(players.length, draft.length))
+                update()
+              }}
+            >
+              + Add player
+            </button>
+          )}
+          {draft.length > 1 && (
+            <button
+              onClick={() => {
+                draft.pop()
+                pairing = -1
+                ensureLinks(Math.max(players.length, draft.length))
+                update()
+              }}
+            >
+              {draft.length === 2 ? 'Play solo' : 'Remove last'}
+            </button>
+          )}
+        </div>
+        <p>
+          {hi || players.some((p) => p.n) ? 'Starting replaces the saved round.' : '1–4 players · 9 holes'}
+        </p>
+        <button className="gold" onClick={startGroup}>
+          Start round　→
+        </button>
+      </article>
+    </div>
+  )
+}
+function Card() {
+  return (
+    <table>
+      <tbody>
+        <tr>
+          <th>Hole</th>
+          {holes.map((v, i) => (
+            <td key={i}>{i + 1}</td>
+          ))}
+          <th>OUT</th>
+        </tr>
+        <tr>
+          <th>Par</th>
+          {holes.map((v, i) => (
+            <td key={i}>{v.par}</td>
+          ))}
+          <th>{par}</th>
+        </tr>
+        {players.map((p, j) => (
+          <tr key={j}>
+            <th className="playerName">{multi() ? p.name : 'You'}</th>
+            {holes.map((v, i) => (
+              <td key={i} className={p.scores[i] < v.par ? 'under' : p.scores[i] > v.par ? 'over' : ''}>
+                {p.scores[i] ?? (hi === i ? p.n || '–' : '–')}
+              </td>
+            ))}
+            <th>{strokes(p) || '–'}</th>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+function Menu() {
+  const { linked, latency } = seat()
+  const leaders = done && multi() ? winners(players) : []
+  const last = done && hi === 8
+  const made = done && d() === 0
+  const pieces = last || n < h.par ? 96 : n === h.par ? 58 : 26
+  return (
+    <div className={done ? 'overlay finished' : 'overlay'}>
+      {made && !reducedMotion.matches && (
+        <div className="confetti" aria-hidden="true">
+          {Array.from({ length: pieces }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: ((i * 43) % 101) + '%',
+                animationDelay: ((i * 17) % 33) / 38 - 0.48 + 's',
+                animationDuration: 1.8 + ((i * 29) % 19) / 14 + 's',
+                background: ['#ffdc23', '#5fe8ff', '#ff514a', '#80ef73', '#fff'][i % 5],
+              }}
+            />
+          ))}
+        </div>
+      )}
+      <article>
+        {panel && (
+          <button className="close" aria-label="Close" onClick={() => openPanel('')}>
+            <Icon />
+          </button>
+        )}
+        {panel === 'pair' ? (
+          <>
+            <h2>Pair {multi() ? players[active].name + '’s phone' : 'your phone'}</h2>
+            <p>Scan the code with your phone.</p>
+            <a href={qrUrl} aria-label="Controller" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+            <p>Open in Safari and tap Enable motion.</p>
+          </>
+        ) : panel === 'bag' ? (
+          <>
+            <h2>Pick a club</h2>
+            <p>
+              {surface()} · {yd(d())} to the pin
+            </p>
+            <div className="bagGrid">
+              {bag(surface()).map((i) => (
+                <button
+                  className={ci === i ? 'gold' : ''}
+                  key={i}
+                  onClick={() => {
+                    ci = i
+                    select()
+                    save()
+                    openPanel('')
+                  }}
+                >
+                  {clubs[i][0]} <small>{range(i, surface())} yd</small>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : panel === 'reset' || panel === 'restart' ? (
+          <>
+            <h2>{panel === 'reset' ? 'Replay this hole?' : 'Start a new round?'}</h2>
+            <p>
+              {panel === 'reset'
+                ? 'All strokes on this hole will be cleared.'
+                : 'This will clear the current scorecard.'}
+            </p>
+            <button onClick={() => openPanel('menu')}>Cancel</button>{' '}
+            <button className="gold" onClick={() => startHole(panel === 'reset' ? hi : 0, panel !== 'reset')}>
+              Start
+            </button>
+          </>
+        ) : panel === 'guide' ? (
+          <>
+            <h2>
+              {pad(hi + 1)} · {h.name}
+            </h2>
+            <p>
+              Par {h.par} · {h.length} yards
+            </p>
+            <HoleMap {...{ h, x, z, preview, players, active }} onOpen={() => openPanel('')} />
+            <p>{h.hint}</p>
+            <button
+              onClick={() => {
+                openPanel('')
+                change('camera')
+              }}
+            >
+              {scout ? 'Tee view' : 'Scout view'}　 C
+            </button>{' '}
+            <button className="gold" onClick={() => openPanel('')}>
+              Back to play
+            </button>
+          </>
+        ) : panel === 'menu' ? (
+          <>
+            <h2>Alpine Nine</h2>
+            <p>
+              Hole {hi + 1} of 9　 •　 Par {par}　 •　 {score(relative())}
+            </p>
+            <Card />
+            <p>
+              {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
+            </p>
+            <div className="instructions">
+              <b>Hold Space to build power. Release to swing.</b> Hold P to practice.
+              {isPutt(ci)
+                ? ' The meter shows level-ground yards. The red pointer accounts for slope. The dots show only the start of your putt.'
+                : ' The meter speeds up as it fills. The dots and pointer assume calm air, so adjust for wind. A red meter means you risk a miss left or right.'}
+            </div>
+            <div className="instructions">
+              ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
+            </div>
+            <div className="actions">
+              <button onClick={() => openPanel('title')}>Title screen</button>
+              <button onClick={() => openPanel('reset')}>Replay hole</button>
+              <button onClick={() => openPanel('restart')}>New round</button>
+              <button className="gold" onClick={() => openPanel('')}>
+                Resume
+              </button>
+            </div>
+            <button className="stats" onClick={() => (debug = !debug)}>
+              {debug
+                ? linked
+                  ? lastLive && performance.now() - lastLive < 1500
+                    ? speed + ' °/s · ' + latency + ' ms'
+                    : 'No motion samples'
+                  : 'No phone linked'
+                : 'Motion stats'}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="eyebrow">
+              {last ? 'Alpine Nine • Final score' : pad(hi + 1) + '  /  09　 ' + h.name}
+            </div>
+            <h2>
+              {multi()
+                ? last
+                  ? leaders.length === 1
+                    ? leaders[0] + ' wins!'
+                    : 'Tie · ' + leaders.join(' & ')
+                  : 'Hole complete'
+                : last
+                  ? total() + ' strokes  (' + score(relative()) + ')'
+                  : d() === 0
+                    ? resultName(n, h.par)
+                    : 'Stroke limit'}
+            </h2>
+            {made && reaction && !multi() && (
+              <div className="madeShot">
+                {reaction.title} · {reaction.detail}
+              </div>
+            )}
+            <p>
+              {multi()
+                ? last
+                  ? Math.min(...players.map(strokes)) + ' strokes'
+                  : 'Next on the tee · ' + players[teeOrder(players, hi + 1)[0]].name
+                : last
+                  ? 'Personal best · ' + best + ' strokes'
+                  : n + ' strokes　 •　 Par ' + h.par + '　 •　 Round ' + score(relative())}
+            </p>
+            <Card />
+            {!last && (
+              <p>
+                Up next　 <b>{holes[hi + 1].name}</b>　·　Par {holes[hi + 1].par}　·　{holes[hi + 1].length}{' '}
+                yd
+              </p>
+            )}
+            <button onClick={() => openPanel('title')}>Title screen</button>{' '}
+            <button className="gold advance" onClick={() => change('next')}>
+              {last ? 'Play again' : 'Next hole'}　▶
+            </button>
+          </>
+        )}
+      </article>
+    </div>
+  )
+}
+function Wind() {
+  const yaw = Math.atan2(-x, z) / rad + angle - (scout ? 0 : clamp(angle, -6, 6))
+  const slope = isPutt(ci) ? readGreen(h, x, z) : null
+  const direction = (slope ? slope.downhill : wind[1]) - yaw
+  return (
+    <div className="wind" title={slope ? 'Arrow points downhill' : 'Arrow shows wind direction'}>
+      <svg viewBox="0 0 80 80">
+        <defs>
+          <radialGradient id="dial">
+            <stop stopColor="#214555" />
+            <stop offset=".78" stopColor="#193b4e" />
+            <stop offset="1" stopColor="#112f40" />
+          </radialGradient>
+        </defs>
+        <circle cx="40" cy="40" r="37" fill="url(#dial)" stroke="white" strokeWidth="1.5" />
+        {Array.from({ length: 16 }, (_, i) => (
+          <path
+            key={i}
+            d={'M40 7v' + (i % 4 ? 4 : 8)}
+            transform={`rotate(${i * 22.5} 40 40)`}
+            stroke="white"
+            strokeWidth={i % 4 ? 1.5 : 3}
+          />
+        ))}
+        <g transform={`rotate(${direction} 40 40)`}>
+          <path
+            d="M40 12 55 40 46 36 46 63H34V36L25 40Z"
+            fill="#eafcff"
+            stroke="#fff"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <path d="M40 17 40 60H36V33L29 36Z" fill="#74dbdf" />
+        </g>
+      </svg>
+      <div>
+        <small>{slope ? 'SLOPE' : 'WIND'}</small>
+        <strong>
+          {slope ? slope.percent.toFixed(1) : wind[0]} <em>{slope ? '%' : 'mph'}</em>
+        </strong>
+      </div>
+    </div>
+  )
+}
+// The address camera only sees the start of a high shot. Keep the side view
+// on a fixed club scale so a half swing never fills the full diagram.
+const FlightProfile = React.memo(function FlightProfile({ guide, rangeYd }) {
+  const { path, power, carry } = guide
+  const origin = path[0]
+  const arc = Array.from({ length: 41 }, (_, i) => {
+    const v = path[Math.round(((path.length - 1) * i) / 40)]
+    return [Math.hypot(v.x - origin.x, v.z - origin.z), v.y - origin.y]
+  })
+  // Leave room below the tee line on elevated approaches.
+  const drop = -Math.min(...arc.map(([, y]) => y))
+  const rise = Math.max(...arc.map(([, y]) => y))
+  const scale = Math.min(156 / Math.max(rangeYd * 1.2, ...arc.map(([x]) => x)), 49 / (rise + drop))
+  const baseline = Math.min(49, 54 - drop * scale)
+  const points = arc.map(([x, y]) => [5 + x * scale, baseline - y * scale])
+  const [cx, cy] = points.at(-1)
+  return (
+    <div className="flightProfile">
+      <div>
+        <strong>{percent(power)}%</strong>
+        <span>{yd(carry)} carry</span>
+      </div>
+      <svg viewBox="0 0 166 59" aria-hidden="true">
+        <path
+          d={`M5 ${baseline}H161 M${5 + rangeYd * scale} ${baseline - 4}v8`}
+          stroke="#caeaf678"
+          strokeWidth="1"
+        />
+        <polyline
+          points={points.join(' ')}
+          fill="none"
+          stroke="white"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeDasharray=".1 5.4"
+        />
+        <circle cx="5" cy={baseline} r="3" fill="white" />
+        <circle cx={cx} cy={cy} r="3.8" stroke="#173847" fill="#ffdc59" />
+      </svg>
+    </div>
+  )
+})
+function Opening() {
+  const next = done && hi < holes.length - 1
+  const label = next ? 'Next hole' : done ? 'View results' : hi || n || multi() ? 'Continue' : 'Play golf'
+  if (panel === 'intro')
+    return (
+      <button className="flyover" onClick={() => openPanel('')} aria-label="Skip flyover">
+        <span className="holeTitle">
+          <small>Hole {pad(hi + 1)}　/　09</small>
+          <strong>{h.name}</strong>
+          <span>
+            Par {h.par}　 ·　 {h.length} yd　 ·　 Wind {wind[0]} mph
+          </span>
+        </span>
+        <span className="skip">Skip　›</span>
+      </button>
+    )
+  return (
+    <main className="titleScreen">
+      <div className="titleCopy">
+        <div className="edition">
+          <svg width="49" height="25" viewBox="0 0 49 25" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path d="M1 23 15 6l6 7L30 2l18 21H1Zm12 0 8-10m3-3 6 3 5-5" />
+          </svg>
+          Alpine Nine
+        </div>
+        <h1>
+          Walter’s <i>Golf</i>
+        </h1>
+        <p>
+          {done && !next
+            ? 'Round complete'
+            : hi || n
+              ? 'Hole ' + pad(hi + (next ? 2 : 1)) + '　·　' + holes[hi + Number(next)].name
+              : '9 holes　 ·　 Par ' + par}
+          {best ? '　 ·　 Best ' + best : ''}
+        </p>
+        <div className="roundOptions">
+          <button className="teeOff" onClick={play}>
+            {label}
+            {multi() ? ' · ' + players.length + ' players' : ''}
+            <span>→</span>
+          </button>
+          <button className="teeOff group" onClick={setup}>
+            Multiplayer
+          </button>
+        </div>
+      </div>
+      <div className="titleSettings">
+        <button onClick={toggleSound} aria-pressed={!muted}>
+          Sound {muted ? 'off' : 'on'}
+        </button>
+        {!reducedMotion.matches && (
+          <button
+            aria-pressed={flyovers}
+            onClick={() => {
+              flyovers = !flyovers
+              localStorage.waltersFlyovers = flyovers ? 'on' : 'off'
+            }}
+          >
+            Flyovers {flyovers ? 'on' : 'off'}
+          </button>
+        )}
+      </div>
+    </main>
+  )
+}
+function TV() {
+  if (ready && panel === 'setup')
+    return (
+      <>
+        <div id="course" />
+        <Setup />
+      </>
+    )
+  if (ready && (panel === 'title' || panel === 'intro'))
+    return (
+      <>
+        <div id="course" />
+        <Opening />
+      </>
+    )
+
+  const { linked, current, connectedAt } = seat()
+  const onGreen = surface() === 'Green'
+  const meter = held || flight ? level : (mark ?? 0)
+  const over = meter > safePower
+  const t = performance.now(),
+    stale = linked && !current && t - connectedAt > 1600
+  const prompt = stale
+    ? 'Scan again to update phone'
+    : flight
+      ? screen.u === 1 && flight.penalty === 'Water'
+        ? 'Splash!'
+        : flight.feedback && t - swingAt < 1650
+          ? (over ? 'Overswing · ' : '') + flight.feedback
+          : yd(screen.travel || 0)
+      : held
+        ? over
+          ? 'Overswing'
+          : (training ? 'Practice' : 'Power') +
+            '  ' +
+            percent(meter) +
+            '%' +
+            (isPutt(ci) ? ' · ' + yd(puttYards(meter)) + ' flat' : '')
+        : armed
+          ? 'Armed · Lift to cancel'
+          : t < until
+            ? notice
+            : ''
+  const num = done || flight ? n : n + 1
+  return (
+    <>
+      <div id="course" />
+      <header hidden={done}>
+        <div>
+          <button className="hole" aria-label="Scorecard and game menu" onClick={() => openPanel('menu')}>
+            <div className="ribbon">
+              <h1>{h.name}</h1>
+              <small>
+                PAR {h.par} <i /> {h.length} YD
+              </small>
+            </div>
+            <div className="num">
+              <small>HOLE</small>
+              {pad(hi + 1)}
+            </div>
+            <div className="stroke">
+              <b>
+                {num}
+                {['th', 'st', 'nd', 'rd'][num] || 'th'} shot
+              </b>
+              <span>{relative() === 0 ? 'Even' : score(relative())}</span>
+            </div>
+          </button>
+          {multi() && !done && (
+            <div className="turnBadge">
+              <b>{active + 1}</b>
+              {players[active].name}
+              <small>{flight ? 'In play' : 'Your turn'}</small>
+            </div>
+          )}
+        </div>
+        <div className="right">
+          <Wind />
+          <div className="tools">
+            <button
+              aria-label="Pair phone"
+              title="Pair phone"
+              className={current ? 'paired' : ''}
+              onClick={() => pair()}
+            >
+              <Icon name="phone" />
+            </button>
+            <button
+              aria-label={muted ? 'Enable sound' : 'Mute sound'}
+              title="Sound (M)"
+              onClick={toggleSound}
+            >
+              <Icon name="sound" />
+            </button>
+            <button aria-label="Pause game" title="Menu (Esc)" onClick={() => openPanel('menu')}>
+              <Icon name="pause" />
+            </button>
+          </div>
+        </div>
+      </header>
+      {!done && !flight && !screen.behind && screen.top && (
+        <div
+          className="pinLabel"
+          style={{
+            left: clamp(screen.left, 12, 88) + '%',
+            top: clamp(screen.top, isPutt(ci) ? 10 : 26, 73) + '%',
+          }}
+        >
+          <span>{yd(d())}</span>
+          <i />
+        </div>
+      )}
+      {!flight && !done && (
+        <HoleMap {...{ h, x, z, preview, players, active }} onOpen={() => openPanel('guide')} />
+      )}
+      {scout && (
+        <button
+          className={isPutt(ci) ? 'toast scout greenScout' : 'toast scout'}
+          onClick={() => change('camera')}
+        >
+          C　Back to ball
+        </button>
+      )}
+      {reaction && t < until && !held && !armed && !flight && !panel && !done && !scout && !stale && (
+        <div role="status" className={'shotResult' + (reaction.reward ? ' earned' : '')}>
+          <strong>{reaction.title}</strong>
+          <span>{reaction.detail}</span>
+        </div>
+      )}
+      {!!prompt && !done && !scout && (
+        <div
+          className={
+            'toast ' + (over && (held || flight) ? 'risk ' : '') + (!flight && screen.top < 39 ? 'low' : '')
+          }
+        >
+          {prompt}
+        </div>
+      )}
+      <footer hidden={done}>
+        <div className="clubWrap">
+          {!flight && preview?.landing && <FlightProfile guide={preview} rangeYd={cap()} />}
+          <div className="lie">{surface() === 'Tee' ? 'Tee box' : surface()}</div>
+          <div className="club">
+            <button hidden={onGreen} aria-label="Previous club" onClick={() => change('prev')}>
+              ‹
+            </button>
+            <button
+              className="pick"
+              disabled={onGreen}
+              aria-label={onGreen ? 'Putter' : 'Choose club'}
+              onClick={() => openPanel('bag')}
+            >
+              <svg viewBox="0 0 48 52">
+                <path d="M39 2 19 40" stroke="#123976" strokeWidth="6" />
+                <path d="M39 2 19 40" stroke="#daedf7" strokeWidth="3" />
+                <path d="M40 2 32 17" stroke="#17294c" strokeWidth="6" />
+                <path
+                  d={
+                    isPutt(ci)
+                      ? 'M4 34H31V45H4Z'
+                      : ci < 3
+                        ? 'M18 30C31 30 32 46 18 48S-1 39 6 34Z'
+                        : 'M26 34Q10 25 5 32T7 46L22 46Q27 46 26 34Z'
+                  }
+                  fill="#d9f3ff"
+                  stroke="#18396c"
+                  strokeWidth="2"
+                />
+                <path d="M8 36h13M8 39h13M8 42h13" stroke="#5784a7" strokeWidth="1.5" />
+              </svg>
+              <span>
+                {clubs[ci][0]}
+                <small>
+                  {cap()} yd{isPutt(ci) ? ' flat' : ''}
+                </small>
+              </span>
+            </button>
+            <button hidden={onGreen} aria-label="Next club" onClick={() => change('club')}>
+              ›
+            </button>
+          </div>
+        </div>
+        <div className="power">
+          {mark !== null && !flight && !held && <div className="rehearsal">Practice　{percent(mark)}%</div>}
+          <div className="aim">
+            <button aria-label="Aim left" onClick={() => change(-1)}>
+              ‹
+            </button>
+            <b>{angle}°</b>
+            <button aria-label="Aim right" onClick={() => change(1)}>
+              ›
+            </button>
+          </div>
+          <div className="meter">
+            <div className="track">
+              <div className={over ? 'fill over' : 'fill'} style={{ width: meterPower(meter) * 100 + '%' }} />
+              <div className="ticks" />
+              {target <= 1 && <i className="target" style={{ left: target * 100 + '%' }} />}
+              {mark !== null && <i className="peak" style={{ left: meterPower(mark) * 100 + '%' }} />}
+            </div>
+          </div>
+          <div className="scale">
+            {[0, 25, 50, 75, 100].map((p) => (
+              <span key={p} style={{ left: p + '%' }}>
+                {isPutt(ci) ? yd(puttYards(p / 100)) : p + '%'}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="play">
+          {linked && current && !multi() ? (
+            <span>Phone linked</span>
+          ) : (
+            <>
+              <button className="practice" title="Hold P, then release to practice" {...hold(true)}>
+                <kbd>P</kbd> Practice
+              </button>
+              <button
+                className="swing gold"
+                title="Hold Space to build power. Release to swing."
+                {...hold(false)}
+              >
+                <kbd>Space</kbd> Swing
+              </button>
+            </>
+          )}
+        </div>
+      </footer>
+      {!ready && (
+        <div className="loading">
+          <Logo />
+          <div>
+            {loadError ? 'Could not load the course. Check WebGL and reload.' : 'Heading to the tee…'}
+          </div>
+        </div>
+      )}
+      {ready && (panel || done) && <Menu />}
+    </>
+  )
+}
+function draw() {
+  root.render(phone ? <Phone /> : <TV />)
+}
+draw()
+async function init() {
+  if (!phone) {
+    const [{ course }, physics] = await Promise.all([import('./course'), import('./physics')])
+    ;({ caddie, simulate, predictShot, targetPower, readGreen, shotGuide } = physics)
+    restore()
+    setAmbience(hi, wind[0])
+    while (!document.getElementById('course')) await new Promise((r) => requestAnimationFrame(r))
+    const render = await course(document.getElementById('course'))
+    let previousFrame = performance.now()
+    function tick(t) {
+      if (held) level = chargePower(t - held, ci, training)
+      const phonePose =
+        t - phonePoseAt <= phonePoseTimeout && !panel && !done && !flight && !held ? phoneBackswing : 0
+      const blend = 1 - Math.exp(-Math.max(0, t - previousFrame) / 32)
+      liveBackswing += (phonePose - liveBackswing) * blend
+      if (!phonePose && liveBackswing < 0.001) liveBackswing = 0
+      previousFrame = t
+      if (
+        flight &&
+        t - flight.t >=
+          flight.dur + flight.windup + (flight.penalty === 'Water' ? 820 : flight.sink ? 400 : 260)
+      )
+        settle()
+      // The map, scout camera and dots all share one prediction. Recompute
+      // only when power changes or refreshGuide invalidates the current line.
+      const power = held ? level : (mark ?? Math.min(1, target))
+      if (!done && !flight && preview?.power !== power) preview = shotGuide(h, x, z, angle, ci, power)
+      const title = panel === 'title' || panel === 'setup'
+      const backdrop = title && done && hi < holes.length - 1 ? holes[hi + 1] : h
+      let intro = title ? 0 : null
+      if (panel === 'intro') {
+        introStart ??= t
+        intro = (t - introStart) / 3000
+        if (intro >= 1) {
+          intro = null
+          panel = ''
+          update()
+        }
+      }
+      screen = render(
+        {
+          h: backdrop,
+          intro,
+          x: title ? 0 : x,
+          z: title ? backdrop.length : z,
+          ci,
+          angle,
+          scout,
+          over: n - h.par,
+          preview,
+          flight,
+          done: !title && done,
+          swingAt,
+          power: swingPower,
+          liveBackswing: liveBackswing || null,
+          releasedFrom,
+        },
+        t,
+      )
+      if (!ready) {
+        ready = true
+        update()
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    addEventListener('pointerdown', unlock, { once: true })
+    onkeydown = (e) => {
+      unlock()
+      if (panel === 'setup') {
+        if (e.key === 'Escape') cancelSetup()
+        return
+      }
+      if (e.code === 'KeyM' && !e.repeat) toggleSound()
+      if (panel === 'title' || panel === 'intro') {
+        if (!ready || (e.target instanceof HTMLButtonElement && e.key !== 'Escape')) return
+        if (['Enter', 'Space'].includes(e.code) || (panel === 'intro' && e.key === 'Escape')) {
+          e.preventDefault()
+          if (!e.repeat) panel === 'title' ? play() : openPanel('')
+        }
+        return
+      }
+      if (e.key === 'Escape') {
+        if (held) end(true)
+        else if (scout && !panel) scout = false
+        else if (!done) openPanel(panel ? '' : 'menu')
+        return
+      }
+      if (panel) return
+      if (done && e.key === 'Enter' && !e.repeat && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault()
+        change('next')
+        return
+      }
+      if (['Space', 'KeyP'].includes(e.code)) {
+        e.preventDefault()
+        if (!e.repeat) begin(e.code === 'KeyP')
+      }
+      if (e.code === 'KeyC' && !e.repeat) change('camera')
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') change(e.key === 'ArrowLeft' ? -1 : 1)
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') change(e.key === 'ArrowUp' ? 'prev' : 'club')
+    }
+    onkeyup = (e) => {
+      if (e.code === (training ? 'KeyP' : 'Space')) end()
+    }
+  }
+}
+init().catch((error) => {
+  console.error(error)
+  loadError = true
+})
+setInterval(draw, phone ? 65 : 33)
+onblur = () => {
+  if (phone) release()
+  else end(true)
+}
+document.onvisibilitychange = () => {
+  if (document.hidden) onblur()
+}

@@ -1,0 +1,298 @@
+// World units are yards. The pin is at (0, 0) and +z runs towards the tee.
+// Each lake and bunker is [x, z, radiusX, radiusZ, rotation in radians].
+export const holes = [
+  {
+    name: 'Mirror Lake',
+    par: 3,
+    length: 155,
+    rise: 19,
+    bend: 0,
+    wind: [4, 65],
+    green: [22, 11],
+    contour: [-1.6, -0.4, 1.15, 0, 1.2],
+    lakes: [[1, 70, 78, 57, -0.14]],
+    sand: [
+      [-13, 10, 8, 4, -0.48],
+      [13, -11, 8, 4, 0.2],
+      [15, 8, 6, 4],
+    ],
+    lodge: [44, -23],
+    hint: 'Carry the lake between the front bunkers. The green is wide but shallow.',
+  },
+  {
+    name: 'Pine Bend',
+    par: 4,
+    length: 348,
+    rise: 9,
+    bend: -24,
+    turn: -4,
+    width: 15,
+    wind: [6, 285],
+    green: [15, 19],
+    contour: [1.75, -0.95, -1.2, 1.4, 0.75],
+    lakes: [[36, 153, 46, 119]],
+    sand: [
+      [-40, 85, 7, 19, -0.28],
+      [-12, 63, 6, 11, -0.3],
+      [11, 11, 5, 8, -0.4],
+      [-17, 9, 5, 8, 0.4],
+    ],
+    lodge: [-53, 17],
+    hint: 'Aim left of the lake. A shorter drive leaves more room before the staggered bunkers.',
+  },
+  {
+    name: 'Bear Creek',
+    par: 5,
+    length: 498,
+    rise: 15,
+    bend: 48,
+    turn: -4,
+    width: 14,
+    wind: [5, 155],
+    green: [13, 13],
+    contour: [-1.25, 1.35, 0.95, -1.35, -1.2],
+    lakes: [
+      [-36, 215, 60, 164, 0.12],
+      [0, 48, 54, 22, 0.28],
+    ],
+    sand: [
+      [65, 232, 9, 31, 0.17],
+      [17, -10, 9, 4, -0.55],
+      [-14, 6, 6, 8],
+      [33, 115, 7, 14, -0.3],
+    ],
+    lodge: [-46, -33],
+    hint: 'Follow the bend to the right, then turn left across the creek.',
+  },
+  {
+    name: 'Lookout Point',
+    par: 3,
+    length: 107,
+    rise: 14,
+    bend: 0,
+    wind: [8, 245],
+    green: [10, 11],
+    contour: [1.85, 0.65, 1.4, -0.9, -1.35],
+    lakes: [
+      [-55, -2, 42, 109],
+      [54, 0, 41, 97],
+      [0, -48, 101, 34],
+    ],
+    sand: [
+      [-10, 9, 6, 5],
+      [9, 10, 6, 5],
+      [5, -12, 6, 3],
+    ],
+    lodge: [68, 85],
+    hint: 'The big drop adds carry. Take a little off your wedge.',
+  },
+  {
+    name: 'Split Rock',
+    par: 4,
+    length: 388,
+    rise: 18,
+    bend: -36,
+    turn: 3,
+    width: 14,
+    wind: [7, 30],
+    green: [12, 12],
+    contour: [-1.45, -1.2, -1.25, 1.35, -0.85],
+    lakes: [[22, 88, 87, 55, 0.29]],
+    sand: [
+      [-49, 148, 9, 18, -0.24],
+      [-14, -10, 9, 5, 0.3],
+      [13, 7, 6, 8],
+    ],
+    lodge: [39, -35],
+    hint: 'Stop short of the inlet and leave yourself an iron across the water.',
+  },
+  {
+    name: 'Glacier Run',
+    dusk: 0.13,
+    par: 5,
+    length: 559,
+    rise: 12,
+    bend: 24,
+    turn: -6,
+    width: 14,
+    wind: [6, 195],
+    green: [14, 12],
+    contour: [1.5, 1.3, 0.65, -1.4, 1.45],
+    lakes: [
+      [-4, 49, 54, 26, -0.25],
+      [-51, 332, 61, 139],
+    ],
+    sand: [
+      [41, 267, 10, 22],
+      [5, 184, 23, 12, 0.35],
+      [14, 6, 6, 9],
+    ],
+    lodge: [49, 23],
+    hint: 'Split the lake and the right bunker off the tee. Leave a full wedge into the green.',
+  },
+  {
+    name: 'Lodge Lane',
+    dusk: 0.29,
+    par: 4,
+    length: 371,
+    rise: 7,
+    bend: 23,
+    turn: -12,
+    width: 13,
+    wind: [8, 100],
+    green: [13, 11],
+    contour: [-1.85, 0.55, -1.15, -1.3, 0.85],
+    lakes: [[78, 116, 51, 132]],
+    sand: [
+      [-8, 12, 8, 5, 0.3],
+      [-4, 101, 8, 22, -0.3],
+      [33, 192, 10, 17],
+    ],
+    lodge: [-42, -12],
+    hint: 'The lake pinches the right side near the green. Lay back for a wider landing area.',
+  },
+  {
+    name: 'Kingfisher Isle',
+    dusk: 0.47,
+    par: 3,
+    length: 137,
+    rise: 10,
+    bend: 0,
+    wind: [5, 310],
+    green: [10, 11],
+    contour: [1.25, -1.45, 1.5, 1.2, -1.05],
+    lakes: [[0, 28, 108, 85]],
+    sand: [[8, 9, 5, 4, -0.2], [-9, -7, 4, 5, 0.3]],
+    island: true,
+    lodge: [-51, -73],
+    hint: 'Play for the center. Sand guards opposite corners and water catches a long bounce.',
+  },
+  {
+    name: 'Summit Club',
+    dusk: 0.84,
+    par: 5,
+    length: 531,
+    rise: 16,
+    bend: 40,
+    turn: -4,
+    width: 13,
+    wind: [7, 345],
+    green: [12, 14],
+    contour: [-1.65, 0.95, 1.15, 0.95, -1.55],
+    lakes: [
+      [-54, 260, 76, 232],
+      [-44, 18, 30, 79],
+      [0, 51, 50, 17, 0.31],
+    ],
+    sand: [
+      [57, 251, 10, 32, 0.1],
+      [36, 113, 8, 16],
+      [14, 11, 6, 11, -0.4],
+      [-13, -14, 9, 5],
+    ],
+    lodge: [24, -35],
+    hint: 'Thread the drive between water and sand. Lay up past the bend or carry the inlet in two.',
+  },
+]
+// Roll once before aiming. Exposed holes have the strongest gusts.
+export function shotWind(h, rnd = Math.random) {
+  const [speed, bearing] = h.wind
+  const mph = speed - 1 + Math.floor(rnd() * 12)
+  const direction = (bearing + Math.round(rnd() * 90) - 45 + 360) % 360
+  return [mph, direction]
+}
+export const par = holes.reduce((s, h) => s + h.par, 0)
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+export const rad = Math.PI / 180
+const smooth = (t) => ((t = clamp(t, 0, 1)), t * t * (3 - 2 * t))
+export function random(seed) {
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+}
+function ellipse(x, z, [cx, cz, w, d, a = 0]) {
+  const c = Math.cos(a),
+    s = Math.sin(a),
+    u = x - cx,
+    v = z - cz
+  return (Math.sqrt(((u * c + v * s) / w) ** 2 + ((v * c - u * s) / d) ** 2) - 1) * Math.min(w, d)
+}
+// Bend offsets the midpoint. Turn shifts the two halves in opposite directions.
+export function center(h, z) {
+  if (!h.bend) return 0
+  const t = Math.PI * clamp(z / h.length, 0, 1)
+  return h.bend * Math.sin(t) + h.turn * Math.sin(2 * t)
+}
+export function shore(h, x, z) {
+  let edge = Infinity
+  for (const b of h.lakes) edge = Math.min(edge, ellipse(x, z, b))
+  edge += 1.35 * Math.sin(x * 0.109 + z * 0.07) + 0.7 * Math.sin(z * 0.24 - x * 0.17)
+  if (h.island) edge = Math.max(edge, -ellipse(x, z, [0, 0, 15, 16]) + 0.7 * Math.sin(x * 0.32 + z * 0.23))
+  // Leave room for a bank beyond the collar, even on the island.
+  if (edge < 6 && Math.abs(x) < 32 && Math.abs(z) < 32)
+    edge = Math.max(edge, 5.5 - 1.35 * greenEdge(h, x, z))
+  return edge
+}
+export function bunker(h, x, z) {
+  let edge = Infinity
+  for (const b of h.sand) edge = Math.min(edge, ellipse(x, z, b))
+  return edge + 0.6 * Math.sin(x * 0.53 + z * 0.26) + 0.36 * Math.cos(z * 0.72)
+}
+export function greenEdge(h, x, z) {
+  return ellipse(x, z, [0, 0, ...h.green]) + 0.62 * Math.cos(x * 0.29 + z * 0.24) + 0.65 * Math.sin(z * 0.4)
+}
+export function fairway(h, x, z) {
+  const half = (h.width ?? 12) + 2.5 * Math.sin(z * 0.055) + 2 * Math.sin(z * 0.025 + 1.8)
+  return Math.max(Math.abs(x - center(h, z)) - half, -z - 5, z - h.length + 26)
+}
+export function lie(h, x, z) {
+  if (Math.abs(x) > 95 || z < -48 || z > h.length + 33) return 'Out'
+  if (shore(h, x, z) < 0) return 'Water'
+  if (Math.abs(x) < 6 && Math.abs(z - h.length) < 5) return 'Tee'
+  if (bunker(h, x, z) < 0) return 'Sand'
+  const g = greenEdge(h, x, z)
+  if (g < 0) return 'Green'
+  if (g < 2.5) return 'Fringe'
+  return fairway(h, x, z) < 0 ? 'Fairway' : 'Rough'
+}
+// Grades in percent at the cup, then the two shoulders and a diagonal
+// saddle. All three curved terms have zero rise and slope at the pin.
+function greenRise(h, x, z) {
+  const [gx, gz, side, depth, twist] = h.contour
+  const span = 5.5,
+    u = x / span,
+    v = z / span
+  return (
+    0.01 *
+    (gx * x +
+      gz * z +
+      span * (side * (1 - Math.cos(u)) + depth * (1 - Math.cos(v)) + twist * Math.sin(u) * Math.sin(v)))
+  )
+}
+export function height(h, x, z) {
+  const bank = shore(h, x, z)
+  if (bank < 0) return Math.max(-3, bank * 0.65)
+  const tee = Math.hypot(x, z - h.length),
+    r = Math.hypot(x, z)
+  const v = clamp((z - 20) / (h.length - 36), 0, 1)
+  const outer = smooth((Math.abs(x - center(h, z)) - 19) / 65)
+  let y =
+    2.2 +
+    h.rise * smooth(v) +
+    (0.8 * Math.cos(x * 0.09 + z * 0.045) + 0.6 * Math.sin(z * 0.082)) * smooth((r - 14) / 24)
+  y +=
+    outer * (4 + 3 * Math.sin(x * 0.087 + z * 0.062) + 1.7 * Math.cos(z * 0.13)) +
+    smooth((-z - 25) / 68) * 9
+  y += (2.2 + h.rise - y) * smooth((18 - tee) / 10)
+  if (h.par > 3) {
+    y -= 3.4 * smooth((h.length - z - 5) / 29) * smooth((z - 24) / 69)
+  }
+  if (h.par === 3) {
+    // A short, level tee shelf, then a steep bank down to the lake.
+    const shelf = smooth((z - h.length + 23) / 20)
+    y = Math.min(y, 2.2 + h.rise * shelf + outer * 5 + smooth((-z - 25) / 68) * 9)
+  }
+  // Blend outside the putting surface, including the wider sides of an oval green.
+  if (r < 34) y += (2.2 + greenRise(h, x, z) - y) * smooth((10 - greenEdge(h, x, z)) / 9)
+  y = Math.max(1.1, y)
+  y -= 0.5 * smooth(-bunker(h, x, z) / 2.6)
+  return Math.min(y, bank * (0.6 + 0.65 * smooth(v))) * (0.93 + 0.07 * smooth(bank / 5))
+}

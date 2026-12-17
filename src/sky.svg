@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" preserveAspectRatio="none">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#559ce0"/><stop offset=".55" stop-color="#96d3f4"/><stop offset="1" stop-color="#e6f1fa"/></linearGradient>
+<linearGradient id="light" x2="0" y2="1"><stop stop-color="#fffef9"/><stop offset="1" stop-color="#ebf4fe"/></linearGradient>
+<g id="puff"><path fill="#d1e8f8" d="M0 120Q13 87 67 92Q90 37 165 63C180 -21 316 -38 344 64Q404 53 421 102Q470 96 511 127Q245 149 0 120Z"/><path fill="url(#light)" d="M0 120Q13 87 67 92Q90 37 165 63C180 -21 316 -38 344 64Q404 53 421 102Q386 82 358 96Q349 53 298 56C284 21 205 27 195 80Q162 74 152 105Q102 92 88 113Z"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0H1600V640H0Z"/>
+<use href="#puff" transform="translate(-155 82) scale(1.16)"/>
+<use href="#puff" transform="translate(180 173) scale(.67)"/>
+<use href="#puff" transform="translate(880 126) scale(.48)"/>
+<use href="#puff" transform="translate(1140 34) scale(1.37)"/>
+<use href="#puff" transform="translate(644 216) scale(.35)"/>
+</svg>

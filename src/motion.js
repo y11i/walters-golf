@@ -1,0 +1,376 @@
+import { isPutt } from './clubs.js'
+import { returnArc } from './returnArc.js'
+import { fullPuttDegrees, maxBackswingDegrees, maxPower } from './swing.js'
+// Calibration depends on sustained forward speed, independent of detection.
+export const defaults = [155, 410, 850]
+export const controllerCurve = Object.freeze(defaults.map((v) => (v * 140) / 100))
+// Use the same arc as the putter animation. A steady pendulum stroke
+// should roll the same distance at different tempos.
+export const puttPower = arc => Math.max(0, Math.min(1, arc / fullPuttDegrees))
+export function power(v, [a, b, c]) {
+  const p =
+    v < a ? (0.2 * v) / a : v < b ? 0.2 + (0.3 * (v - a)) / (b - a) : 0.5 + (0.5 * (v - b)) / (c - b)
+  // Averages can land a fraction above a calibrated boundary due to roundoff.
+  return Math.max(0, Math.min(maxPower, Math.round(p * 1e9) / 1e9))
+}
+// Both the handset readout and host resolve power from the raw measurement.
+export function phonePower({ peak, puttArc }, ci) {
+  if (isPutt(ci) && Number.isFinite(puttArc)) return puttPower(puttArc)
+  const base = power(peak, controllerCurve)
+  const driverOrIron = ci === 0 || (ci >= 3 && ci <= 8)
+  return driverOrIron ? Math.min(maxPower, Math.round(base * 1.15 * 1e9) / 1e9) : base
+}
+// The vertical component of the screen normal is independent of compass heading.
+export function screenUp(beta, gamma) {
+  if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return null
+  const rad = Math.PI / 180
+  return Math.cos(beta * rad) * Math.cos(gamma * rad) >= Math.cos(50 * rad)
+}
+
+// With the screen facing up, gamma is rotation about
+// the phone's long axis. Keep the arcade steering forgiving and bounded.
+export function faceOffset(twist) {
+  if (!Number.isFinite(twist)) return 0
+  return Math.sign(twist) * Math.min(4, Math.max(0, Math.abs(twist) - 5) * 0.2)
+}
+const median = (a, b, c) => a + b + c - Math.max(a, b, c) - Math.min(a, b, c)
+export function sensor(send, curve) {
+  let arm = null,
+    spent = false,
+    last = null,
+    tick = -Infinity,
+    poseTick = -Infinity,
+    lastPose = 0,
+    lock = 0
+  let putterSelected = false,
+    putting = false,
+    facingUp = null,
+    gyro = true,
+    quiet = 0,
+    history = [],
+    glide = null,
+    back = null,
+    stroke = null,
+    previousForward = null
+  const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0)
+  const norm = (v) => Math.hypot(...v)
+  const unit = (v) => v.map((x) => x / norm(v))
+  function reset() {
+    back = stroke = glide = null
+    quiet = 0
+  }
+  function setPutting(value) {
+    if (value === putterSelected) return
+    putterSelected = value
+    putting = putterSelected && gyro
+    reset()
+    previousForward = null
+    history = []
+    if (lastPose) send({ backswing: 0 })
+    lastPose = 0
+  }
+  // A deliberate lift can arrive before the 100 ms power window fills.
+  // Never commit a partial backswing, interrupted touch or disconnect.
+  function lift() {
+    if (!putting && arm && stroke?.crossed && stroke.moving >= 0.045 && stroke.peak >= 34 && stroke.distance >= stroke.required)
+      finish(last)
+    else if (arm && !spent && back && !putting && !completeArc(last) && lastPose)
+      send({ missed: stroke ? 'Lifted before contact' : 'No return detected' })
+    cancel()
+  }
+  function cancel() {
+    arm = null
+    spent = false
+    reset()
+    history = []
+    lastPose = 0
+    send({ cancel: true })
+  }
+  const dwell = () => facingUp === null ? 0.055 : 0.10
+  function stance() {
+    if (back) return 'swing'
+    if (facingUp === false) return 'tilt'
+    return quiet >= dwell() ? 'ready' : 'settle'
+  }
+  function press() {
+    const atRest = stance() === 'ready'
+    reset()
+    if (!putting || !atRest) history = []
+    lastPose = 0
+    spent = false
+    arm = crypto.randomUUID()
+    if (atRest) quiet = dwell()
+    send({ arm })
+  }
+  function isBackswing(arc, t) {
+    if (putting) return arc >= 2 && back.moving >= 0.08
+    const wrongWay =
+      previousForward && t - previousForward.at < 30000 &&
+      dot(previousForward.axis, back.turn) > 0.82 * arc
+    return arc >= 4 && back.moving >= 0.076 && !wrongWay
+  }
+  // For level putts, integrate gravity-free acceleration along the initial
+  // takeaway. Braking at the top slows velocity before it reverses sign.
+  function glideRate(accel, dt, t) {
+    if (!accel || !accel.every(Number.isFinite)) {
+      glide = null
+      return 0
+    }
+    const magnitude = norm(accel)
+    if (!glide) {
+      if (magnitude < 0.28) return 0
+      glide = { axis: unit(accel), velocity: 0, rest: 0, start: t, active: false }
+    }
+    const g = glide
+    const along = dot(accel, g.axis)
+    g.rest = Math.abs(along) < 0.14 ? g.rest + dt : 0
+    if (g.rest > 0.12) {
+      g.velocity = 0
+      if (!g.active) glide = null
+      return 0
+    }
+    g.velocity += along * dt
+    if (!g.active && t - g.start > 250) {
+      glide = null
+      return 0
+    }
+    // One metre of estimated travel maps to the full putt scale.
+    return g.velocity * fullPuttDegrees
+  }
+  function sample(raw, t, hasGyro = true, up = null, acceleration = null) {
+    if (!back && facingUp === null && up !== null) quiet = 0
+    const previousUp = facingUp
+    facingUp = up
+    if (gyro !== hasGyro) {
+      gyro = hasGyro
+      // Linear acceleration reverses during braking, even before the top.
+      putting = putterSelected && gyro
+      reset()
+      history = []
+    }
+    track(raw, t, previousUp, acceleration)
+    const arc = back ? norm(back.turn) : 0
+    const pose = back && isBackswing(arc, t)
+      ? Math.round(Math.min(maxBackswingDegrees, Math.max(1, arc - (stroke?.distance ?? 0))))
+      : 0
+    if (pose === 0 ? lastPose === 0 : t - poseTick < (pose === lastPose ? 96 : 32)) return
+    lastPose = pose
+    poseTick = t
+    send({ backswing: pose })
+  }
+  function track(raw, t, previousUp, acceleration) {
+    const dt = last === null ? 0 : (t - last) / 1000
+    last = t
+    if (!raw.every(Number.isFinite) || dt > 0.12 || dt <= 0) {
+      if (back && !putting && lastPose) send({ missed: 'Motion signal interrupted' })
+      reset()
+      history = []
+      return
+    }
+    history.push({ raw, acceleration })
+    if (history.length < 3) return
+    const filtered = key => history[0][key].map((_, i) =>
+      median(history[0][key][i], history[1][key][i], history[2][key][i]))
+    let vec = filtered('raw')
+    const accel = putting && history.every(h => h.acceleration?.every(Number.isFinite)) ? filtered('acceleration') : null
+    history.shift()
+    let speed = norm(vec)
+    if (t - tick >= 200) {
+      tick = t
+      send({ speed: Math.round(speed) })
+    }
+    if (spent || t < lock) return
+    if (putting && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
+      if (glide?.active && !accel) return reset()
+      const rate = glideRate(accel, dt, t)
+      if (glide && !glide.active && rate > Math.max(4, speed * 1.4)) {
+        // Choose one input before the preview starts and keep it through contact.
+        glide.active = true
+        back = null
+        quiet = dwell()
+      }
+      if (glide?.active) {
+        vec = [rate, 0, 0]
+        speed = Math.abs(rate)
+      }
+    }
+    const startBack = () => ({
+      rotation: gyro && !putting ? returnArc() : null,
+      checked: facingUp !== null,
+      turn: vec.map((x) => x * dt),
+      travel: speed * dt,
+      start: t,
+      rest: 0,
+      moving: dt,
+    })
+    if (!back) {
+      // Allow small hand movements while settling. Once ready, pick up
+      // a slower takeaway without requiring another pause.
+      const ready = quiet >= dwell()
+      const threshold = putting ? (ready ? 2.5 : 10) : (ready ? 22 : 34)
+      if (speed < threshold) {
+        // Match tilt to the middle sample of the three-reading speed filter.
+        // The newest reading may already be part of the takeaway.
+        quiet = previousUp === false ? 0 : quiet + dt
+        return
+      }
+      if (!ready) {
+        quiet = 0
+        return
+      }
+      back = startBack()
+      back.rotation?.step(vec, speed, dt, t)
+      return
+    }
+    back.rotation?.step(vec, speed, dt, t)
+    // Keep the original speed and face calculation for a clean reversal.
+    // A changing axis can leave that detector stalled or tracking a new
+    // backswing even after the phone has rotated back through address.
+    if (back.rotation?.ready(t) && (!stroke || stroke.distance < stroke.travel * 0.6 ||
+        (stroke.distance < stroke.required && back.rotation.angle < 15))) {
+      if (completeArc(t)) return
+    }
+    if (!stroke) {
+      if (t - back.start > (putting ? 2600 : 3200)) {
+        if (!putting && lastPose) send({ missed: 'Swing timed out' })
+        reset()
+        return
+      }
+      const still = putting ? 1.5 : 14
+      back.rest = speed < still ? back.rest + dt : 0
+      if (back.rest > (putting ? 1.25 : 0.85)) {
+        if (!putting && lastPose) send({ missed: 'Paused too long at the top' })
+        reset()
+        if (facingUp === null) quiet = 0.1
+        return
+      }
+      const arc = norm(back.turn)
+      // A thumb tap or waggle often points forward before the real backswing.
+      // If it was too small or brief, treat the reversal as the start of the backswing.
+      const minReturn = back.checked && arc >= 30 ? 0.38 : 0.48
+      if (!arc || speed < (putting ? 2 : 24) || dot(back.turn, vec) > -minReturn * arc * speed) {
+        if (speed >= still) {
+          back.turn = back.turn.map((x, i) => x + vec[i] * dt)
+          back.travel += speed * dt
+          back.moving += dt
+        }
+        return
+      }
+      if (!isBackswing(arc, t)) {
+        back = startBack()
+        return
+      }
+      const backwards = unit(back.turn)
+      // Keep the return axis fixed. Rolling the wrist at the top cannot steer
+      // the detector around to count a continued backswing as a strike.
+      stroke = {
+        start: t,
+        minReturn,
+        dir: backwards.map((v) => -v),
+        samples: [],
+        distance: 0,
+        travel: 0,
+        twist: 0,
+        crossed: false,
+        peak: 0,
+        fall: t,
+        required: putting ? arc * 0.85 : Math.max(5.1, Math.min(36, arc * 0.55)),
+        moving: 0,
+      }
+    }
+    const f = stroke
+    const along = dot(f.dir, vec)
+    if (putting) {
+      // A putt can slow to a stop at the top. Track net travel through
+      // the return, allowing a little drift around the starting position.
+      f.distance += along * dt
+      if (along > 1.5) f.moving += dt
+      if (t - f.start > 1800) return reset()
+      if (f.distance < -0.5) {
+        back.turn = back.turn.map((x, i) => x + f.dir[i] * f.distance)
+        stroke = null
+      } else if (f.distance >= f.required && f.moving >= 0.08) {
+        const puttArc = norm(back.turn)
+        // Average return speed keeps the legacy peak field available.
+        const peak = f.distance / ((t - f.start) / 1000 + dt)
+        report(t, puttPower(puttArc), { peak, puttArc })
+      }
+      return
+    }
+    const v = along > 0 && along > Math.min(0.47, f.minReturn) * speed ? (gyro ? along : speed) : 0
+    // Integrate only to the estimated return to address. Subtract the
+    // roll expected from retracing the backswing, including a tilted grip.
+    if (!f.crossed) {
+      const remaining = norm(back.turn) - f.distance
+      const step = along * dt >= remaining ? remaining / along : dt
+      f.twist += (vec[2] - along * f.dir[2]) * step
+      f.travel += speed * step
+      f.crossed = along * dt >= remaining
+    }
+    f.distance += along * dt
+    if (v > 24) f.moving += dt
+    f.samples.push({ t, v, dt })
+    while (f.samples[0].t <= t - 100) f.samples.shift()
+    const avg = f.samples.reduce((s, a) => s + a.v * Math.min(a.dt, (a.t - t + 100) / 1000), 0) / 0.1
+    f.peak = Math.max(f.peak, avg)
+    if (avg >= f.peak * 0.87) f.fall = t
+    const returned = f.moving >= 0.065 && f.distance >= f.required && f.peak >= 34
+    if (!returned) {
+      // A little recoil at the top can reverse twice. Resume tracking the
+      // original arc without disarming or requiring a second quiet period.
+      if (along < -24 || t - f.start > 390 || (!v && t - f.fall > 65)) {
+        back.turn = back.turn.map((x, i) => x + f.dir[i] * f.distance)
+        stroke = null
+      }
+      return
+    }
+    // Once the phone passes address, capture the shot before the finish
+    // can rotate away from the original axis or the player lifts a thumb.
+    if (f.crossed && f.moving >= 0.1) return finish(t)
+    if (t - f.start < 700 && t - f.fall < 48 && along >= -20 && !(v < 24 && t - f.start >= 78)) return
+    finish(t)
+  }
+  function completeArc(t) {
+    const rotation = back.rotation
+    if (!rotation?.ready(t) || back.moving < 0.076) return false
+    // With no verified address, a simple wrist roll is ambiguous.
+    if (!back.checked && Math.hypot(back.turn[0], back.turn[1]) < 8) return false
+    const peak = rotation.peak
+    report(t, power(peak, curve), { peak, curved: true })
+    return true
+  }
+  function finish(t) {
+    const f = stroke
+    const arc = norm(back.turn)
+    const alignment = Math.min(arc, f.distance) / f.travel
+    // Reject mostly twisting in place, erratic takeaways and sideways
+    // swipes. Leave the pad armed so a player can settle and try again.
+    // A screen-up golf swing can rotate mainly about the long axis.
+    // Require some cross-axis motion to distinguish it from a pure roll.
+    const fullSwing = back.checked && arc >= 30
+    const rollOnly = Math.abs(f.dir[2]) > 0.94 &&
+      !(fullSwing && Math.hypot(back.turn[0], back.turn[1]) >= 8)
+    if (gyro && (rollOnly || arc < back.travel * 0.45 || alignment < (fullSwing ? 0.45 : 0.6))) {
+      if (completeArc(t)) return
+      send({ retry: true })
+      reset()
+      return
+    }
+    const form = gyro ? { alignment } : {}
+    if (gyro && f.crossed && arc >= 12 && Math.abs(f.dir[2]) < 0.7) form.twist = f.twist
+    const peak = f.peak,
+      p = power(peak, curve)
+    if (peak >= 100 && f.distance >= 12) previousForward = { axis: f.dir, at: t }
+    report(t, p, { peak, ...form })
+  }
+  function report(t, p, metrics) {
+    if (arm) {
+      spent = true
+      send({ hit: p, token: arm, ...metrics })
+    } else send({ practice: p, ...metrics })
+    lastPose = 0
+    lock = t + 430
+    reset()
+  }
+  return { press, lift, cancel, sample, stance, setPutting, get pose() { return lastPose } }
+}
