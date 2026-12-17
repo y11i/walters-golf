@@ -1505,7 +1505,7 @@ async function init() {
         settle()
       // The map, scout camera and dots all share one prediction. Recompute
       // only when power changes or refreshGuide invalidates the current line.
-      const power = held ? level : (mark ?? Math.min(1, target))
+      const power = held && !training ? level : Math.min(1, target)
       if (!done && !flight && preview?.power !== power) preview = shotGuide(h, x, z, angle, ci, power)
       const title = panel === 'title' || panel === 'setup'
       const backdrop = title && done && hi < holes.length - 1 ? holes[hi + 1] : h
