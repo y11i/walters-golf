@@ -75,11 +75,15 @@ test('putting respects cup entry speed, ground friction, aim and duration', () =
   assert.ok(!putt(1).sink)
   assert.ok(!putt(0.3, 18).sink)
   assert.ok(putt(1).end.z < -7)
-  assert.ok(putt(0.3, -2).dur > 1150 && putt(0.3, -2).dur < 1400)
+  assert.ok(putt(0.3, -2).dur > 1350 && putt(0.3, -2).dur < 1500)
   assert.ok(putt(0.3).impacts.length === 0)
 })
 test('sand and rough reduce range, wedges retain more power from a bunker', () => {
   for (let i = 0; i < 14; i++) assert.ok(range(i, 'Rough') < clubs[i][1])
+  assert.equal(range(1, 'Rough'), 175)
+  assert.equal(range(6, 'Rough'), 135)
+  assert.equal(range(9, 'Rough'), 119)
+  assert.equal(range(6, 'Fairway'), 180)
   assert.ok(range(10, 'Sand') / clubs[10][1] > range(6, 'Sand') / clubs[6][1])
 })
 
@@ -133,7 +137,7 @@ test('putt marker reaches pin depth within a quarter inch from both sides of eve
         assert.ok(mark > 0 && mark <= 1)
         const f = simulate(h, 0, z, 0, ci, mark, false)
         assert.ok(Math.abs(f.end.z) < 0.0069, h.name + ' ' + z + ' yd ended ' + f.end.z)
-        if (distance === 3) assert.ok(f.dur > 1400 && f.dur < 1900)
+        if (distance === 3) assert.ok(f.dur > 1650 && f.dur < 2200)
       }
 })
 test('a full drive runs on the fairway and a mid iron releases on the green', () => {
@@ -150,6 +154,14 @@ test('a full drive runs on the fairway and a mid iron releases on the green', ()
     assert.ok(run > min && run < max)
   }
 })
+test('a Pine Bend drive spends about three seconds in flight and bounce, then one rolling', () => {
+  const h = holes[1]
+  const { angle } = caddie(h, 0, h.length)
+  const f = simulate(h, 0, h.length, angle, 0, 1)
+  assert.ok(f.airTime > 2900 && f.airTime < 3150)
+  assert.ok(f.dur - f.airTime > 850 && f.dur - f.airTime < 1050)
+})
+
 test('impact and playback clocks agree on the bounce, roll, putt and splash', () => {
   const h = holes[0]
   for (const f of [
@@ -301,7 +313,7 @@ test('a level putt slows steadily with constant rolling resistance, covering 75%
   const steps = z.slice(1).map((v, i) => z[i] - v)
   assert.ok(steps.every((run, i) => run > 0 && (!i || run < steps[i - 1])))
   assert.ok(Math.abs((z[0] - z[2]) / 9.5 - 0.75) < 0.003)
-  assert.ok(f.dur > 2650 && f.dur < 3000)
+  assert.ok(f.dur > 3200 && f.dur < 3400)
 })
 
 test('the ball crosses a narrower lip and drops under gravity before the scorecard', () => {

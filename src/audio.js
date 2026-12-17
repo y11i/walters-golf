@@ -1,6 +1,8 @@
 import { contactMs, eventTime } from './shotTime.js'
 import { contactSample, contactType, cupSample } from './contact.js'
 
+import { distanceTicks } from './distanceTicks.js'
+
 const contacts = new Map()
 let ctx, master, noise
 let wind, water, hole = 0, mph = 4, nextCall = 0, quietUntil = 0
@@ -163,6 +165,16 @@ export function swingSound(ci, p, shot, windup = contactMs) {
   const volume = putt ? 0.56 : type === 'wood' ? 0.82 : 0.77
   const pitch = (putt ? 0.94 : ci === 0 ? 0.96 : ci >= 9 ? 1.1 : 1) * (0.9 + 0.1 * strength)
   playSample(type, contactAt, volume * (0.31 + 0.69 * strength), pitch)
+  // Short, pitched clicks with a brighter overtone every 50 yards.
+  for (const { at, hz, accent, rolling } of distanceTicks(shot)) {
+    const wait = impact + at / 1000
+    const tick = ctx.createOscillator()
+    tick.type = 'triangle'
+    tick.frequency.setValueAtTime(hz * 1.14, ctx.currentTime + wait)
+    tick.frequency.exponentialRampToValueAtTime(hz, ctx.currentTime + wait + 0.018)
+    envelope(tick, accent ? 0.15 : 0.085, rolling ? 0.027 : 0.063, wait, 0.004)
+    if (accent) note(hz * 1.5, 0.16, rolling ? 0.012 : 0.0255, wait)
+  }
   if(shot.perfect){
     rush(3600,.105,putt?.055:.23,impact,.004,1150)
     note(1318,.32,.038,impact+.015)

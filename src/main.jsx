@@ -12,7 +12,7 @@ import {
 } from './swing'
 import qrcode from 'qrcode-generator'
 import { holes, lie, clamp, par, rad, shotWind, pinBearing, pinDistance, placePin } from './holes'
-import { clubs, bag, range, isPutt, putter, puttYards } from './clubs'
+import { clubs, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
 import { setAmbience, rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
@@ -1538,7 +1538,10 @@ function TV() {
       <footer hidden={done}>
         <div className="clubWrap">
           {!flight && preview?.landing && <FlightProfile guide={preview} rangeYd={cap()} />}
-          <div className="lie">{surface() === 'Tee' ? 'Tee box' : surface()}</div>
+          <div className="lie">
+            {surface() === 'Tee' ? 'Tee box' : surface()}
+            {surface() === 'Rough' && ' −' + roughLoss(ci) + '%'}
+          </div>
           <div className="club">
             <button hidden={onGreen} aria-label="Previous club" onClick={() => change('prev')}>
               ‹

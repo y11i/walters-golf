@@ -13,8 +13,10 @@ export function caddie(h, x, z) {
   let ci = choices[0]
   for (const i of choices) if (range(i, surface) >= goal && range(i, surface) < range(ci, surface)) ci = i
   if (surface === 'Fringe') ci = d > 10 && d <= 18 ? 13 : putter
-  // The long sixth has a pond across the entire approach. Leave a wedge in.
-  if (h.name === 'Glacier Run' && surface !== 'Tee' && d > range(1, surface) + 3 && d < 352) {
+  // Leave a wedge in when a full recovery would finish in the water.
+  const creek = h.name === 'Bear Creek' && surface === 'Rough' && d < 260
+  const pond = h.name === 'Glacier Run' && surface !== 'Tee' && d < 352
+  if ((creek || pond) && d > range(1, surface) + 3) {
     const layup = choices.find((i) => range(i, surface) < d - 90)
     if (layup !== undefined) ci = layup
   }
@@ -70,7 +72,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
   const grove = putt ? null : forest(h)
   // Play the physical deceleration curve on a single clock. No extra easing
   // on top of rolling friction, so distance, break and the meter stay in sync.
-  const rollRate = putt ? 1.85 : 3.25
+  const rollRate = putt ? 1.6 : 2.6
   let rollStart = putt ? 0 : null,
     cupAt = null
   let rolling = putt,
@@ -198,7 +200,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
   // Give rolling its own playback clock so lower friction never makes
   // putts look slower or stretches the aerial part of a drive.
   const rollAt = rollStart ?? path.length - 1
-  const airTime = (rollAt * dt * 1000) / 2.12
+  const airTime = (rollAt * dt * 1000) / 1.8
   const rollTime = ((path.length - 1 - rollAt) * dt * 1000) / rollRate
   const dur = Math.max(220, airTime + rollTime)
   return { path, impacts, dur, putt, penalty, sink, cupAt, end: p, dir, treeHit, rollAt, airTime }

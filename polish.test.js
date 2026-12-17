@@ -76,3 +76,15 @@ test('Records ignore penalties, missed putts and worse scores and use the curren
   recordShot(records, holes[1], 1, { ...shot, end: { x: 3, z: -10 }, penalty: 'Out' }, 1, 'Fairway')
   assert.equal(records.drive, 299.5)
 })
+
+test('yardage ticks rise with distance, stop before close-ups and stay off putts', async () => {
+  const { distanceTicks } = await import('./src/distanceTicks.js')
+  const drive = simulate(holes[1], 0, holes[1].length, -5, 0, 1)
+  directShot(drive, holes[1], false)
+  const ticks = distanceTicks(drive)
+  assert.ok(ticks.length > 10 && ticks.some((t) => t.accent))
+  assert.ok(ticks.every((t, i) => !i || (t.at - ticks[i - 1].at >= 80 && t.hz > ticks[i - 1].hz)))
+  assert.ok(ticks.at(-1).at < drive.duration - 100)
+  assert.ok(distanceTicks({ ...drive, drama: { start: 900, extra: 500 } }).every((t) => t.at < 900))
+  assert.deepEqual(distanceTicks(putt(0)), [])
+})

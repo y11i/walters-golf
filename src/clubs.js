@@ -24,8 +24,12 @@ export const isPutt = (ci) => ci === putter
 // Power controls initial speed. At constant rolling resistance the stopping
 // distance is proportional to speed squared, giving touch near the cup.
 export const puttYards = (power) => clubs[putter][1] * power ** 2
+export function roughLoss(ci) {
+  // Higher loft helps the club get through thick grass.
+  return ci < 3 ? 30 : ci < 9 ? 25 : 15
+}
 export function range(ci, surface) {
-  const penalty = surface === 'Sand' ? (ci < 9 ? 0.55 : 0.85) : surface === 'Rough' ? 0.89 : 1
+  const penalty = surface === 'Sand' ? (ci < 9 ? 0.55 : 0.85) : surface === 'Rough' ? 1 - roughLoss(ci) / 100 : 1
   return +(clubs[ci][1] * penalty).toFixed(1)
 }
 export function bag(surface) {
