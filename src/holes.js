@@ -197,8 +197,8 @@ export const holes = [
     hint: 'Thread the drive between water and sand. Lay up past the bend or carry the inlet in two.',
   },
 ]
-// Roll once before aiming. Exposed holes have the strongest gusts.
-export function shotWind(h, rnd = Math.random) {
+// Roll once per hole for the whole group. Exposed holes have the strongest gusts.
+export function holeWind(h, rnd = Math.random) {
   const [speed, bearing] = h.wind
   const mph = speed - 1 + Math.floor(rnd() * 12)
   const direction = (bearing + Math.round(rnd() * 90) - 45 + 360) % 360

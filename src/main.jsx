@@ -11,7 +11,7 @@ import {
   resolveSwing,
 } from './swing'
 import qrcode from 'qrcode-generator'
-import { holes, lie, clamp, par, rad, shotWind, pinBearing, pinDistance, placePin } from './holes'
+import { holes, lie, clamp, par, holeWind, pinDistance, placePin } from './holes'
 import { clubs, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
@@ -51,7 +51,7 @@ let swingAt = -5000,
   phonePoseAt = -Infinity,
   hi = 0,
   h = placePin(holes[0]),
-  wind = shotWind(h),
+  wind = holeWind(h),
   x = 0,
   z = h.length,
   angle = 0,
@@ -187,8 +187,10 @@ function startHole(i, replay = false) {
   phonePoseAt = -Infinity
   liveBackswing = 0
   hi = i
-  if (!replay) h = placePin(holes[i])
-  wind = shotWind(h)
+  if (!replay) {
+    h = placePin(holes[i])
+    wind = holeWind(h)
+  }
   x = 0
   z = h.length
   n = 0
@@ -246,6 +248,10 @@ function restore() {
     if (list[index].done && !list.every((p) => p.done)) throw Error()
     hi = data.hi
     h = placePin(holes[hi], Array.isArray(data.pin) ? data.pin : [0, 0])
+    wind =
+      Array.isArray(data.wind) && data.wind.length === 2 && data.wind.every(Number.isFinite)
+        ? data.wind
+        : holeWind(h)
     assignHats(list)
     players = list
     ensureLinks(players.length)
@@ -260,10 +266,6 @@ function restore() {
         p.ci = rec.ci
         p.angle = rec.angle
       }
-    wind =
-      Array.isArray(data.wind) && data.wind.length === 2 && data.wind.every(Number.isFinite)
-        ? data.wind
-        : shotWind(h)
     takeTurn(index)
     return
   } catch {}
@@ -404,7 +406,6 @@ function settle() {
       localStorage.waltersBest = String(best)
     }
   } else {
-    wind = shotWind(h)
     if (reaction.reward) rewardSound()
     recommend()
     if (!f.penalty && hi === 5 && d() > range(1, surface()) + 3 && d() < 352)
@@ -419,10 +420,7 @@ function settle() {
         players[active].name +
         ' · ' +
         (done ? (f.sink ? resultName(n, h.par) : 'Stroke limit') : reaction.title)
-      if (done) {
-        if (f.sink) reaction.tier = celebrationTier(n, h.par)
-        wind = shotWind(h)
-      }
+      if (f.sink) reaction.tier = celebrationTier(n, h.par)
       takeTurn(next)
     }
   }
@@ -1347,7 +1345,7 @@ function Menu() {
   )
 }
 function Wind() {
-  const yaw = pinBearing(h, x, z) / rad + angle - (scout ? 0 : clamp(angle, -6, 6))
+  const yaw = screen.heading ?? 0
   const slope = isPutt(ci) ? readGreen(h, x, z) : null
   const direction = (slope ? slope.downhill : wind[1]) - yaw
   return (
@@ -1796,6 +1794,7 @@ async function init() {
       screen = render(
         {
           h: backdrop,
+          wind: backdrop === h ? wind : backdrop.wind,
           intro,
           x: title ? 0 : x,
           z: title ? backdrop.length : z,

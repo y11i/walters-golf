@@ -414,17 +414,20 @@ export async function course(el) {
       }
       trail.instanceMatrix.needsUpdate = true
     }
+    const [mph, heading] = s.wind
     const pos = flag.geometry.attributes.position
     for (let i = 0; i < pos.count; i++)
-      pos.setZ(i, 0.18 * Math.sin(pos.getX(i) * 3 - t * 0.005) * (pos.getX(i) + 1.065))
+      pos.setZ(i, 0.18 * Math.sin(pos.getX(i) * 3 - t * (0.003 + mph * 0.00025)) * (pos.getX(i) + 1.065))
     pos.needsUpdate = true
     flag.visible = pin.visible = !done && D > 26 && !(f && Math.hypot(p.x - px, p.z - pz) < 5)
-    flag.rotation.y = -bearing
-    flag.position.set(px + 1.065 * Math.cos(bearing), pin.position.y + 1.39, pz + 1.065 * Math.sin(bearing))
+    // Flag extends along local +X. Course bearings run clockwise from -Z.
+    flag.rotation.y = (90 - heading) * rad
+    flag.position.set(px + 1.065 * Math.sin(heading * rad), pin.position.y + 1.39, pz - 1.065 * Math.cos(heading * rad))
     time(t / 1000, x, z, putt && !f && !done && !introducing)
     renderer.render(scene, camera)
     const pinScreen = V(px, height(h, px, pz) + (pin.visible ? 4.2 : 0.18), pz).project(camera)
     return {
+      heading: Math.atan2(look.x - camera.position.x, camera.position.z - look.z) / rad,
       behind: pinScreen.z > 1 || Math.abs(pinScreen.x) > 1 || Math.abs(pinScreen.y) > 1,
       left: (pinScreen.x + 1) * 50,
       top: (1 - pinScreen.y) * 50,

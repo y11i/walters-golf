@@ -2,7 +2,7 @@ import { putter, puttYards, teeLift } from './src/clubs.js'
 import { eventTime } from './src/shotTime.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { holes, par, lie, height, shotWind } from './src/holes.js'
+import { holes, par, lie, height, holeWind } from './src/holes.js'
 import {
   clubs,
   bag,
@@ -337,10 +337,10 @@ test('irons and wedges sit just off the turf while woods and driver are raised',
 })
 
 test('wind ranges from a light breeze to a strong gust and wraps through north', () => {
-  assert.deepEqual(shotWind(holes[0], () => 0), [3, 20])
-  assert.deepEqual(shotWind(holes[3], () => 0.999), [18, 290])
-  assert.deepEqual(shotWind(holes[8], () => 0.999), [17, 30])
-  assert.deepEqual(shotWind(holes[4], () => 0), [6, 345])
+  assert.deepEqual(holeWind(holes[0], () => 0), [3, 20])
+  assert.deepEqual(holeWind(holes[3], () => 0.999), [18, 290])
+  assert.deepEqual(holeWind(holes[8], () => 0.999), [17, 30])
+  assert.deepEqual(holeWind(holes[4], () => 0), [6, 345])
 })
 
 test('each par three has a playable line in its strongest prevailing wind', () => {
@@ -351,5 +351,16 @@ test('each par three has a playable line in its strongest prevailing wind', () =
     const f = simulate(h, 0, h.length, angle, ci, power, true, wind)
     assert.equal(lie(h, f.end.x, f.end.z), 'Green', h.name)
     assert.deepEqual(f.path, simulate({ ...h, wind }, 0, h.length, angle, ci, power).path)
+  }
+})
+
+test('an easterly push stays on world +X from opposite sides of the pin', () => {
+  const h = holes[1]
+  for (const z of [24, -24]) {
+    const calm = simulate(h, 0, z, 0, 12, 0.7, true, [0, 0])
+    const windy = simulate(h, 0, z, 0, 12, 0.7, true, [12, 90])
+    const drift = windy.path[40].clone().sub(calm.path[40])
+    assert.ok(drift.x > 0.04)
+    assert.ok(Math.abs(drift.z) < 1e-8)
   }
 })
