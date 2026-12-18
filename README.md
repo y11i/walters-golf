@@ -1,6 +1,6 @@
 # Walter’s Golf
 
-A nine-hole round for one to four players through an alpine resort. Par 36, 3,094 yards. Play with a keyboard, mouse, touchscreen or paired motion controller. The game stores the round after each shot, including the current scorecard, in the playing browser. A completed solo round sets a local personal best.
+A nine-hole round for one to four players through an alpine resort. Par 36, 3,094 yards. Play with a keyboard, mouse, touchscreen or paired motion controller. The game stores local rounds after each shot, including the current scorecard, in the playing browser. A completed solo round sets a local personal best.
 
 ## Start a game
 
@@ -37,6 +37,17 @@ Each new hole draws a pin on a gentle part of the green, clear of the collar and
 Release inside the gold window for perfect contact. It follows the calm-air target, or full power on longer shots. This changes feedback only. Close calls from at least two yards can briefly play in slow motion. Reduced motion skips the cuts, slow motion and celebration particles.
 
 Open the scorecard with Escape or the hole banner and choose **Hats & personal records**. Each round starts with a random hat for every golfer. Players keep distinct hats through every turn, replay and reload. Choosing another player’s hat swaps the two hats. Bare is available as a manual choice. Solo play tracks the longest drive finishing on a fairway on a par four or five, longest putt made, closest non-putt finishing on the green, and lowest completed score for each hole. Pickups and practice swings do not count toward these records.
+
+## Cross-device multiplayer
+
+Open the same game server on each laptop. On a trusted LAN, run `WALTERS_HOST=0.0.0.0 npm start` on one computer and use its LAN address (for example, `http://192.168.1.20:4173`) on the others. For internet play, use the same deployed HTTPS site. A join code works only on the server where it was created.
+
+1. Select **Multiplayer → Create lobby**. Share the six-character code with friends.
+2. Friends select **Multiplayer**, enter the code and choose **Join**. Each laptop gets one golfer. Anyone can share the code, edit names, or choose **Add local player** for someone sharing their controls. There are four spots total.
+3. Pair phones on the laptop that controls each golfer. Anyone can select **Start round** once two or more golfers are online. New players cannot join after tee-off.
+4. Only the current golfer’s laptop or paired phone takes the shot. Everyone sees the shots and scorecard. Any laptop can advance, replay or restart for everyone.
+
+Reloading the same tab reconnects to the session. If a laptop leaves, remove its offline golfers before starting or use **Take over** on their turn. The creator can leave without ending play for others. Online rounds are temporary and expire when the server loses the room. They leave local saves untouched.
 
 ## Local multiplayer
 

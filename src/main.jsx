@@ -1,4 +1,5 @@
 import React from 'react'
+import { uuid, lobbyLink } from './lobbyLink'
 import { createRoot } from 'react-dom/client'
 import { phoneSensor, phonePower } from './motion'
 import {
@@ -26,7 +27,7 @@ const phonePoseTimeout = 240
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
-  room = params.get('remote') || crypto.randomUUID()
+  room = params.get('remote') || uuid()
 const root = createRoot(document.getElementById('root'))
 const score = (v) => (v === 0 ? 'E' : v > 0 ? '+' + v : '−' + Math.abs(v))
 const pad = (v) => String(v).padStart(2, '0')
@@ -137,7 +138,7 @@ function update() {
       d: d(),
       done,
       presentation: panel === 'title' || panel === 'intro' ? panel : '',
-      busy: !!flight || !!panel,
+      busy: !!flight || !!panel || !myTurn(),
       hole: hi + 1,
       cap: cap(),
       lie: surface(),
@@ -152,6 +153,7 @@ function msg(t, ms = 2000) {
   until = performance.now() + ms
 }
 function save() {
+  if (online) return online.send('aim', { ci, angle })
   players[active] = snapshot()
   localStorage.waltersAlpine = JSON.stringify({ hi, wind, players, active, pin: [h.pinX, h.pinZ] })
 }
@@ -189,6 +191,7 @@ function play() {
   }
 }
 function startHole(i, replay = false) {
+  if (online) return online.send(replay ? 'reset' : done && !panel ? 'next' : 'restart')
   scout = false
   phonePoseAt = -Infinity
   liveBackswing = 0
@@ -281,6 +284,8 @@ function restore() {
 function openPanel(p) {
   if (flight || held || armed || !ready) return
   phonePoseAt = -Infinity
+  if (online && p === 'title') return leaveLobby()
+  if (p === 'bag' && !myTurn()) return
   panel = p
   if (p !== 'pair' && p !== 'setup') pairing = -1
   update()
@@ -306,6 +311,7 @@ function change(k, choice) {
     until = 0
     return
   }
+  if (!myTurn()) return
   if (k === 'pickClub') {
     if (!bag(surface()).includes(choice) || choice === ci) return
     ci = choice
@@ -328,10 +334,18 @@ function missText(degrees) {
   if (Math.abs(degrees) < 0.05) return 'On line'
   return Math.abs(degrees).toFixed(1) + '° ' + (degrees < 0 ? 'left' : 'right')
 }
-function strike(p, practice, motion = null) {
+function strike(p, practice, motion = null, resolved = null) {
   if (!ready || done || panel || flight || !Number.isFinite(p)) return
+  if (!resolved && !myTurn()) return
+  if (online && !practice && !resolved) {
+    if (p < 0.002) return
+    pendingShot = true
+    online.send('swing', { power: p, ci, angle, phone: !!motion })
+    update()
+    return
+  }
   if (!practice) scout = false
-  const { power, miss } = resolveSwing(p, ci)
+  const { power, miss } = resolved || resolveSwing(p, ci)
   const fromPhone = !!motion
   const feedback = power > safePower ? missText(miss) : ''
   level = power
@@ -419,10 +433,16 @@ function settle() {
       takeTurn(next)
     }
   }
+  if (online) {
+    applyGame(queuedState, true)
+    queuedState = null
+    return
+  }
   save()
   update()
 }
 function begin(pr) {
+  if (!myTurn()) return
   if (!ready || done || panel || flight || held || armed) return
   phonePoseAt = -Infinity
   if (!pr) scout = false
@@ -518,7 +538,7 @@ function release() {
 function ensureLinks(count) {
   while (links.length > count) links.pop().close()
   while (links.length < count)
-    links.push(controllerLink(links.length ? crypto.randomUUID() : room, phone, onLink, receive))
+    links.push(controllerLink(links.length ? uuid() : room, phone, onLink, receive))
 }
 function onLink(link) {
   link.motionEnabled = false
@@ -564,7 +584,7 @@ function receive(link, o, now) {
       if (panel === 'pair') openPanel('')
     }
   }
-  if (link !== seat() || draft || (multi() && o.turn !== turn)) return
+  if (link !== seat() || draft || !myTurn() || (multi() && o.turn !== turn)) return
   if (multi() && o.action === 'reset') return
   if (o.cancel) {
     armed = false
@@ -852,7 +872,7 @@ function Phone() {
                   'Thumb off to practice')}
           </div>
           <nav>
-            <button aria-label="Aim left" onClick={() => send({ action: -1 })}>
+            <button disabled={!myTurn()} aria-label="Aim left" onClick={() => send({ action: -1 })}>
               <Icon name="left" /> Aim
             </button>
             <button
@@ -869,7 +889,7 @@ function Phone() {
               {clubs[s.ci]?.[0] ?? 'Club'}
               {!s.green && ' ▾'}
             </button>
-            <button aria-label="Aim right" onClick={() => send({ action: 1 })}>
+            <button disabled={!myTurn()} aria-label="Aim right" onClick={() => send({ action: 1 })}>
               Aim <Icon name="right" />
             </button>
           </nav>
@@ -1054,13 +1074,251 @@ function Logo() {
     </div>
   )
 }
+let online = null,
+  lobbyError = '',
+  pendingShot = false,
+  queuedState = null
+const myTurn = () => !online || (online.connected && online.seats[active]?.mine && !pendingShot)
+function connectLobby(code) {
+  const create = !code
+  if (create)
+    code = Array.from(
+      crypto.getRandomValues(new Uint8Array(6)),
+      (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32],
+    ).join('')
+  lobbyError = ''
+  pairing = -1
+  online = lobbyLink(code, create, receiveLobby, (error) => {
+    delete sessionStorage.golfLobby
+    lobbyError = error
+    online = null
+    if (!draft || draft.length < 2) {
+      sessionStorage.golfError = error
+      location.reload()
+    }
+  })
+  draw()
+}
+function leaveLobby() {
+  delete sessionStorage.golfLobby
+  online.send('leave')
+  online.close()
+  location.reload()
+}
+function receiveLobby(state) {
+  if (!state) {
+    pendingShot = false
+    held = 0
+    armed = false
+    update()
+    return
+  }
+  sessionStorage.golfLobby = online.code
+  if (flight) {
+    // A background tab may miss multiple turns. Catch up to the newest snapshot on landing.
+    queuedState = state
+    return
+  }
+  const { seats, game, revision, shot } = state
+  if (!game) {
+    const old = online.seats
+    if (old.length) {
+      const prior = links.splice(0)
+      for (const s of seats) {
+        const i = old.findIndex((p) => p.id === s.id)
+        links.push(prior[i] || controllerLink(uuid(), false, onLink, receive))
+        delete prior[i]
+      }
+      prior.forEach((link) => link.close())
+    } else {
+      ensureLinks(seats.length)
+      // Move the phone paired on the title screen to this laptop's first seat.
+      const local = seats.findIndex((s) => s.mine)
+      if (local > 0) [links[0], links[local]] = [links[local], links[0]]
+    }
+    online.seats = seats
+    draft = seats.map((s) => s.name)
+    if (pairing >= 0 && seats[pairing]?.id !== old[pairing]?.id) pairing = -1
+    update()
+    return
+  }
+  online.seats = seats
+  pendingShot = false
+  if (shot && !draft && revision === online.revision + 1) {
+    panel = ''
+    held = 0
+    armed = false
+    ci = shot.ci
+    angle = shot.angle
+    refreshGuide()
+    queuedState = state
+    strike(shot.power, false, myTurn() && shot.phone ? {} : null, shot)
+    return
+  }
+  applyGame(state)
+}
+function applyGame({ game, revision, seats }, landed = false) {
+  const changed = draft || revision !== online.revision
+  const opening = !!draft || hi !== game.hi
+  online.seats = seats
+  online.revision = revision
+  if (changed) {
+    draft = null
+    pairing = -1
+    ensureLinks(seats.length)
+    held = 0
+    armed = scout = false
+    hi = game.hi
+    if (h.index !== hi || h.pinX !== game.pin[0] || h.pinZ !== game.pin[1]) h = placePin(holes[hi], game.pin)
+    wind = game.wind
+    players = game.players
+    takeTurn(game.active)
+    panel = ''
+    if (opening && !landed && !done && players.every((p) => !p.n)) enterCourse(true)
+    if (!landed) {
+      reaction = null
+      until = 0
+    }
+  } else if (!myTurn()) {
+    const p = game.players[active]
+    if (ci !== p.ci || angle !== p.angle) {
+      ci = p.ci
+      angle = p.angle
+      select()
+    }
+  }
+  update()
+}
+function LobbyOptions() {
+  const [code, setCode] = React.useState('')
+  return (
+    <div className="lobbyOptions">
+      <button onClick={() => connectLobby()}>Create lobby</button>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (/^[A-HJ-NP-Z2-9]{6}$/.test(code)) connectLobby(code)
+          else lobbyError = 'Check your code. It cannot contain I, O, 0 or 1.'
+        }}
+      >
+        <input
+          aria-label="Join code"
+          placeholder="Join code"
+          maxLength={6}
+          autoComplete="off"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+        />
+        <button disabled={code.length !== 6}>Join</button>
+      </form>
+    </div>
+  )
+}
+function OnlineSetup() {
+  const [copied, setCopied] = React.useState('')
+  const { seats, code, connected, error, send } = online
+  const canStart = connected && seats.length >= 2 && seats.every((s) => s.online)
+  return (
+    <div className="overlay">
+      <article className="setup">
+        <button className="close" aria-label="Leave lobby" onClick={leaveLobby}>
+          <Icon />
+        </button>
+        <h2>Multiplayer lobby</h2>
+        {seats.length > 0 && (
+          <>
+            <div className="inviteCode">
+              Join code <strong>{code}</strong>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(code)
+                    setCopied('Copied!')
+                  } catch {
+                    setCopied('Select code to copy')
+                  }
+                  setTimeout(() => setCopied(''), 2200)
+                }}
+              >
+                {copied || 'Copy code'}
+              </button>
+            </div>
+            <p>Everyone can invite friends, add local players and start the round.</p>
+            {seats.map((s, i) => (
+              <div className="seat onlineSeat" key={s.id}>
+                <b>{i + 1}</b>
+                <input
+                  aria-label={'Player ' + (i + 1)}
+                  maxLength={14}
+                  placeholder={'Player ' + (i + 1)}
+                  defaultValue={s.name}
+                  ref={(el) => {
+                    if (el && el !== document.activeElement && el.value !== s.name) el.value = s.name
+                  }}
+                  onChange={(e) => send('name', { id: s.id, name: e.target.value })}
+                />
+                {s.mine ? (
+                  <button className="gold" onClick={() => pair(i)}>
+                    {links[i].current ? '✓ Linked' : 'Pair phone'}
+                  </button>
+                ) : (
+                  <span>{s.online ? 'Remote' : 'Offline'}</span>
+                )}
+                {s.removable ? (
+                  <button
+                    aria-label={'Remove player ' + (i + 1)}
+                    onClick={() => send('remove', { id: s.id })}
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {pairing === i && (
+                  <div className="scan">
+                    <PairCode link={links[i]} />
+                    <button onClick={() => (pairing = -1)}>Hide code</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            <div className="actions">
+              {seats.length < 4 && (
+                <button disabled={!connected} onClick={() => send('add')}>
+                  + Add local player
+                </button>
+              )}
+              <button className="gold" disabled={!canStart} onClick={() => send('start')}>
+                Start round　→
+              </button>
+            </div>
+          </>
+        )}
+        <p role="status">
+          {!connected
+            ? seats.length
+              ? 'Reconnecting…'
+              : 'Connecting…'
+            : error ||
+              (seats.length === 1
+                ? 'Invite a friend or add a second golfer.'
+                : seats.length + ' / 4 golfers · 9 holes')}
+        </p>
+      </article>
+    </div>
+  )
+}
+
 function setup(solo = false) {
+  lobbyError = sessionStorage.golfError || ''
+  delete sessionStorage.golfError
   draft = solo ? [multi() ? '' : players[0].name] : multi() ? players.map((p) => p.name) : ['', '']
   pairing = -1
   ensureLinks(Math.max(players.length, draft.length))
   openPanel('setup')
 }
 function cancelSetup() {
+  if (online) return leaveLobby()
   draft = null
   pairing = -1
   ensureLinks(players.length)
@@ -1075,6 +1333,7 @@ function startGroup() {
   startHole(0)
 }
 function Setup() {
+  if (online) return <OnlineSetup />
   return (
     <div className="overlay">
       <article className="setup">
@@ -1082,6 +1341,11 @@ function Setup() {
           <Icon />
         </button>
         <h2>{draft.length === 1 ? 'Solo round' : 'Multiplayer'}</h2>
+        {draft.length > 1 && <>
+          <LobbyOptions />
+          {lobbyError && <p role="alert">{lobbyError}</p>}
+          <div className="localHeading">Play on this device</div>
+        </>}
         <p>
           Each player can swing with their own phone. Choose Pair phone and scan your code, or share the
           keyboard.
@@ -1350,6 +1614,7 @@ function Menu() {
         ) : panel === 'menu' ? (
           <>
             <h2>Scorecard</h2>
+            {online && <p>{online.connected ? 'Lobby ' + online.code : 'Reconnecting…'}</p>}
             <p>
               Hole {hi + 1} of 9　 •　 Par {par}　 •　 {score(relative())}
             </p>
@@ -1362,8 +1627,10 @@ function Menu() {
                 {hats.map((name, i) => (
                   <button
                     key={name}
+                    disabled={!myTurn()}
                     aria-pressed={players[active].hat === i}
                     onClick={() => {
+                      if (online) return online.send('hat', { hat: i })
                       chooseHat(players, active, i)
                       save()
                     }}
@@ -1388,7 +1655,7 @@ function Menu() {
               ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
             </div>
             <div className="actions">
-              <button onClick={() => openPanel('title')}>Title screen</button>
+              <button onClick={() => openPanel('title')}>{online ? 'Leave round' : 'Title screen'}</button>
               <button onClick={() => openPanel('reset')}>Replay hole</button>
               <button onClick={() => openPanel('restart')}>New round</button>
               <button className="gold" onClick={() => openPanel('')}>
@@ -1443,7 +1710,7 @@ function Menu() {
                 yd
               </p>
             )}
-            <button onClick={() => openPanel('title')}>Title screen</button>{' '}
+            <button onClick={() => openPanel('title')}>{online ? 'Leave round' : 'Title screen'}</button>{' '}
             <button className="gold advance" onClick={() => change('next')}>
               {last ? 'Play again' : 'Next hole'}　▶
             </button>
@@ -1679,7 +1946,7 @@ function TV() {
             <div className="turnBadge">
               <Portrait hat={players[active].hat} slot={active} />
               {players[active].name}
-              <small>{flight ? 'In play' : 'Your turn'}</small>
+              <small>{flight ? 'In play' : myTurn() ? 'Your turn' : 'Remote turn'}</small>
             </div>
           )}
         </div>
@@ -1687,6 +1954,7 @@ function TV() {
           <Wind />
           <div className="tools">
             <button
+              hidden={!myTurn()}
               aria-label="Pair phone"
               title="Pair phone"
               className={current ? 'paired' : ''}
@@ -1759,12 +2027,12 @@ function TV() {
             {surface() === 'Rough' && ' −' + roughLoss(ci) + '%'}
           </div>
           <div className="club">
-            <button hidden={onGreen} aria-label="Previous club" onClick={() => change('prev')}>
+            <button hidden={onGreen} disabled={!myTurn()} aria-label="Previous club" onClick={() => change('prev')}>
               ‹
             </button>
             <button
               className="pick"
-              disabled={onGreen}
+              disabled={onGreen || !myTurn()}
               aria-label={onGreen ? 'Putter' : 'Choose club'}
               onClick={() => openPanel('bag')}
             >
@@ -1793,7 +2061,7 @@ function TV() {
                 </small>
               </span>
             </button>
-            <button hidden={onGreen} aria-label="Next club" onClick={() => change('club')}>
+            <button hidden={onGreen} disabled={!myTurn()} aria-label="Next club" onClick={() => change('club')}>
               ›
             </button>
           </div>
@@ -1801,11 +2069,11 @@ function TV() {
         <div className="power">
           {mark !== null && !flight && !held && <div className="rehearsal">Practice　{percent(mark)}%</div>}
           <div className="aim">
-            <button aria-label="Aim left" onClick={() => change(-1)}>
+            <button disabled={!myTurn()} aria-label="Aim left" onClick={() => change(-1)}>
               ‹
             </button>
             <b>{angle}°</b>
-            <button aria-label="Aim right" onClick={() => change(1)}>
+            <button disabled={!myTurn()} aria-label="Aim right" onClick={() => change(1)}>
               ›
             </button>
           </div>
@@ -1833,7 +2101,11 @@ function TV() {
           </div>
         </div>
         <div className="play">
-          {linked && current && !multi() ? (
+          {online && !myTurn() ? (
+            !online.connected ? <span>Reconnecting…</span> :
+            !online.seats[active].online ? <button onClick={() => online.send('claim')}>Take over · Offline</button> :
+            <span>{pendingShot ? 'Sending…' : 'Watching ' + players[active].name}</span>
+          ) : linked && current && !multi() ? (
             <span>Phone linked</span>
           ) : (
             <>
@@ -1936,6 +2208,10 @@ async function init() {
       )
       if (!ready) {
         ready = true
+        if (sessionStorage.golfLobby || sessionStorage.golfError) {
+          setup()
+          if (sessionStorage.golfLobby) connectLobby(sessionStorage.golfLobby)
+        }
         update()
       }
       requestAnimationFrame(tick)

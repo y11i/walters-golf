@@ -1427,3 +1427,39 @@ table {background: var(--paper); color: var(--ink)}
 .phoneScores :is(th, td) { padding: 8px 1px }
 .phoneScores .playerName { padding-left: 4px; width: 30% }
 .phoneScores button { align-self: center }
+
+.lobbyOptions, .lobbyOptions form, .inviteCode {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.lobbyOptions input {
+  width:112px;
+  font:inherit;
+  padding:10px;
+  border-radius:7px;
+  border:1px solid #ffffff55;
+  background:#082434;
+  color:white;
+  text-align:center;
+  user-select:text;
+  -webkit-user-select:text;
+}
+.lobbyOptions input::placeholder {color:#cee5ef}
+.localHeading {
+  padding-top:16px;
+  margin-top:20px;
+  border-top:1px solid #ffffff44;
+  font-weight:bold;
+  color:#ffdf76;
+}
+.inviteCode {background:#082434; padding:12px; border-radius:12px}
+.inviteCode strong {color:#ffdf76; letter-spacing:.12em; font-size:26px; user-select:all; -webkit-user-select:all}
+.setup .onlineSeat {grid-template-columns:28px minmax(0,1fr) 105px 30px; gap:6px}
+.onlineSeat span {color:#cee5ef}
+@media(max-width:540px) {
+  .setup .onlineSeat {grid-template-columns:25px minmax(0,1fr) 80px 26px;gap:4px}
+  .onlineSeat button {font-size:14px}
+}

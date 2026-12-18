@@ -1,11 +1,14 @@
+import {Lobby, validCode} from './lobby.js'
+import {networkInterfaces} from 'node:os'
 import {createServer} from 'node:http'
 import {WebSocketServer} from 'ws'
 import {mkdir, readFile, writeFile} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
-const play=process.argv.includes('--play'),port=play?4173:5173
+const play=process.argv.includes('--play'),port=Number(process.env.PORT)||(play?4173:5173)
 let host=''
 try{host=JSON.parse(execFileSync('/Applications/Tailscale.app/Contents/MacOS/Tailscale',['status','--json'])).Self.DNSName.replace(/\.$/,'')}catch{}
 const allowedOrigins=new Set([
+ ...Object.values(networkInterfaces()).flat().filter(a=>a.family==='IPv4').map(a=>'http://'+a.address+':'+port),
  'http://localhost:'+port,
  'http://127.0.0.1:'+port,
  ...(host?[`http://${host}:${port}`]:[]),
@@ -47,8 +50,23 @@ const vite=play?null:await (await import('vite')).createServer({
  server:{middlewareMode:true,hmr:{server},allowedHosts:host?[host]:[],fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/debug-sessions/**']}}
 })
 const ws=new WebSocketServer({noServer:true,maxPayload:4096}), rooms=new Map()
+const lobbies = new Map()
 server.on('upgrade',(req,sock,head)=>{
  const u=new URL(req.url,'http://localhost')
+ if(u.pathname==='/lobby'){
+  const code=u.searchParams.get('code')
+  if(!validCode(code)||!allowedOrigins.has(req.headers.origin))return sock.destroy()
+  return ws.handleUpgrade(req,sock,head,client=>{
+   const lobby=lobbies.get(code)||new Lobby()
+   lobbies.set(code,lobby)
+   lobby.connect(client,u.searchParams.has('create'))
+   client.on('close',()=>{
+    if(!lobby.clients.size)setTimeout(()=>{
+     if(!lobby.clients.size && lobbies.get(code)===lobby)lobbies.delete(code)
+    },120000).unref()
+   })
+  })
+ }
  if(u.pathname!='/swing')return
  const key=u.searchParams.get('room'),role=u.searchParams.get('role'),other=role==='tv'?'phone':'tv'
  if(!/^[a-f0-9-]{36}$/.test(key)||!['tv','phone'].includes(role)||!allowedOrigins.has(req.headers.origin))return sock.destroy()

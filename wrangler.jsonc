@@ -7,6 +7,6 @@
   "preview_urls": false,
   "routes": [{ "pattern": "golf.ysc.dev", "custom_domain": true }],
   "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash" },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SwingRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SwingRoom"] }]
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SwingRoom" }, { "name": "LOBBIES", "class_name": "GolfLobby" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SwingRoom"] }, { "tag": "v2", "new_sqlite_classes": ["GolfLobby"] }]
 }

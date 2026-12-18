@@ -1,9 +1,17 @@
+import { Lobby, validCode } from './lobby.js'
 import { DurableObject } from 'cloudflare:workers'
 
 export default {
   fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname === '/pair-config') return Response.json({ origin: '' })
+    if (url.pathname === '/lobby') {
+      const code = url.searchParams.get('code')
+      if (request.headers.get('Origin') !== url.origin) return new Response(null, { status: 403 })
+      if (!validCode(code) || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+        return new Response(null, { status: 400 })
+      return env.LOBBIES.getByName(code).fetch(request)
+    }
     if (url.pathname !== '/swing') return new Response(null, { status: 404 })
     const room = url.searchParams.get('room')
     const role = url.searchParams.get('role')
@@ -51,5 +59,16 @@ export class SwingRoom extends DurableObject {
   webSocketError(socket) {
     socket.close(1011, 'Connection error')
     this.notify()
+  }
+}
+
+export class GolfLobby extends DurableObject {
+  lobby = new Lobby()
+
+  fetch(request) {
+    const [client, server] = Object.values(new WebSocketPair())
+    server.accept()
+    this.lobby.connect(server, new URL(request.url).searchParams.has('create'))
+    return new Response(null, { status: 101, webSocket: client })
   }
 }
