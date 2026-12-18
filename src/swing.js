@@ -44,7 +44,7 @@ export function chargePower(ms, ci, practice) {
 }
 
 export function spread(p) {
-  return 6 * Math.max(0, Math.min(1, (p - safePower) / (maxPower - safePower)))
+  return 8 * Math.max(0, Math.min(1, (p - safePower) / (maxPower - safePower)))
 }
 
 // Roll only once at release. The resulting trajectory is deterministic for

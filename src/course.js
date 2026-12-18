@@ -7,7 +7,7 @@ import { golfBallMaterial } from './golfBall'
 import { landscape } from './landscape'
 import { alpineSky } from './sky'
 import { height, clamp, rad, holes } from './holes'
-import { sample, isPutt, cupRadius } from './physics'
+import { sample, isPutt, cupRadius, cupDepth, ballRadius } from './physics'
 import { teeLift } from './clubs'
 import { contactMs, phoneContactMs, playbackTime } from './shotTime.js'
 import { swingAngle } from './swing'
@@ -83,14 +83,16 @@ export async function course(el) {
     side: T.DoubleSide,
     emissive: 0x7a0908,
   })
-  const cup = mesh(new T.CylinderGeometry(cupRadius, cupRadius, 0.018, 40), 0x142220)
+  const cup = mesh(new T.CylinderGeometry(cupRadius, cupRadius, cupDepth + 0.01, 64, 1, true),
+    0xb6c9be, { side: T.DoubleSide, roughness: 0.8 })
+  const base = mesh(new T.CircleGeometry(cupRadius, 64), 0x486458)
+  base.rotation.x = -Math.PI / 2
   const rim = mesh(new T.RingGeometry(cupRadius - 0.002, cupRadius + 0.012, 40), 0xf3ffec)
   rim.rotation.x = -Math.PI / 2
   const ball = new T.Mesh(new T.SphereGeometry(1, 26, 18), ballMaterial)
   scene.add(ball)
   ball.castShadow = true
-  const ballRadius = 0.061,
-    clearance = 0.005
+  const clearance = 0.005
   const axis = V(),
     spinStep = new T.Quaternion(),
     lastRoll = V()
@@ -159,8 +161,9 @@ export async function course(el) {
     const ground = height(h, px, pz)
     pin.position.set(px, ground + 2, pz)
     flag.position.set(1.065, ground + 3.39, 0)
-    cup.position.set(px, ground + 0.006, pz)
-    rim.position.set(px, ground + 0.016, pz)
+    cup.position.set(px, ground - cupDepth / 2 + 0.005, pz)
+    base.position.set(px, ground - cupDepth, pz)
+    rim.position.set(px, ground + 0.01, pz)
     for (const [m, x, y] of markers) m.position.set(x, height(h, x, h.length) + y, h.length - 0.17)
     bag.position.set(3.18, height(h, 3.18, h.length - 2.18), h.length - 2.18)
     last = null
@@ -243,7 +246,8 @@ export async function course(el) {
     ball.scale.setScalar(r)
     ball.position.copy(p)
     ball.position.y += r + clearance + liftAtTee * (1 - follow)
-    ball.visible = shade.visible = !done && !(u === 1 && (f?.sink || f?.penalty))
+    ball.visible = !done && !(u === 1 && f?.penalty)
+    shade.visible = ball.visible && Math.hypot(p.x - px, p.z - pz) > cupRadius
     shade.scale.set(r * 1.36, r, 1)
     shade.position.set(p.x - 0.01, p.y - air + 0.012, p.z)
     const yaw = bearing + rad * (angle - clamp(angle, -6, 6)) * (1 - follow) + angle * rad * follow
@@ -293,6 +297,15 @@ export async function course(el) {
         height(h, camera.position.x, camera.position.z) + 0.26,
       )
       player.body.visible = false
+    }
+    // Rise over the rim on close finishes so the roll and bounce stay visible.
+    if (f?.sink && !s.reduced && impact >= 0) {
+      const near = 1 - T.MathUtils.smoothstep(Math.hypot(p.x - px, p.z - pz), 0.16, 0.85)
+      const focus = V(px, height(h, px, pz) - 0.05, pz)
+      const blend = near * T.MathUtils.smoothstep(impact, 0, 280)
+      look.lerp(focus, blend)
+      camera.position.lerp(focus.clone().addScaledVector(back, 0.42 * narrow)
+        .add(V(0, 0.91 * narrow, 0)), blend)
     }
     // Center the scout camera on first contact, including wind drift.
     const introducing = s.intro != null && !done && !f

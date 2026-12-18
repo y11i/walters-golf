@@ -1,19 +1,20 @@
+import { cupRadius } from './physics.js'
 import { cards, material } from './foliage'
 import { forest } from './forest'
 import { resort } from './resort'
 import { models } from './models'
 import * as T from 'three'
-import { height, shore, bunker, greenEdge, fairway, center, random } from './holes.js'
+import { boundary, height, shore, bunker, greenEdge, fairway, center, random } from './holes.js'
 
 const vertexShader = `
-attribute vec4 course;
-varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
+attribute vec4 course; attribute float bounds;
+varying float ob; varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
 void main(){
-  downhill=normal.xz; p=position;zone=course;light=clamp(dot(normal,normalize(vec3(.63,1.,.35))),0.,1.);
+  ob=bounds; downhill=normal.xz; p=position;zone=course;light=clamp(dot(normal,normalize(vec3(.63,1.,.35))),0.,1.);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`
 const fragmentShader = `
-varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
+varying float ob; varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
 uniform vec2 pin; uniform vec4 putting; uniform sampler2D shade; uniform float lengthZ;uniform float warm;
 float hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float noise(vec2 p){
@@ -24,6 +25,7 @@ float stripe(float x){return smoothstep(-.08,.08,sin(x*3.141593));}
 void main(){
   float d=distance(p,cameraPosition),g=zone.x,b=zone.y,l=zone.z,f=zone.w;
   vec2 q=p.xz;
+  if(distance(q,pin)<${cupRadius}) discard;
   float grain=(noise(q*vec2(155.,65.))-.5)*.095*(1.-smoothstep(5.,24.,d))+(noise(q*29.)-.5)*.042*(1.-smoothstep(12.,55.,d));
   float broad=noise(q*.24)*.06+noise(q*.055)*.085;
   vec3 col=vec3(.216,.527,.186)+broad+grain;
@@ -37,6 +39,8 @@ void main(){
   col=mix(col,vec3(.52,.36,.17),1.-smoothstep(.04,.23,b));
   col=mix(col,vec3(1.,.871,.583)+grain+broad*.51-.095*smoothstep(-.8,0.,b),1.-smoothstep(-.16,.045,b));
   col=mix(vec3(.74,.633,.399)+grain,col,smoothstep(.35,1.35,l));
+  col=mix(col,vec3(.47,.32,.19)+broad+grain,1.-smoothstep(-.4,0.,ob));
+  col=mix(col,vec3(.99,.98,.90),1.-smoothstep(.23,.51,abs(ob)));
   col*=.75+light*.31;
   vec2 st=(q+vec2(130.,110.))/vec2(260.,lengthZ+175.);
   col*=texture2D(shade,st).rgb;
@@ -77,13 +81,16 @@ function terrain(scene, h, putting) {
   geo.rotateX(-Math.PI / 2)
   geo.translate(0, 0, d / 2 - 110)
   const pos = geo.attributes.position,
+    bounds = new Float32Array(pos.count),
     zone = new Float32Array(pos.count * 4)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i)
     pos.setY(i, height(h, x, z))
+    bounds[i] = boundary(h, x, z)
     zone.set([greenEdge(h, x, z), bunker(h, x, z), shore(h, x, z), fairway(h, x, z)], i * 4)
   }
+  geo.setAttribute('bounds', new T.BufferAttribute(bounds, 1))
   geo.setAttribute('course', new T.BufferAttribute(zone, 4))
   geo.computeVertexNormals()
   scene.add(

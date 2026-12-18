@@ -112,23 +112,22 @@ export const holes = [
     par: 5,
     length: 559,
     rise: 12,
-    bend: 24,
-    turn: -6,
+    elbow: [-66, 282],
     width: 14,
     wind: [6, 195],
     green: [14, 12],
     contour: [1.5, 1.3, 0.65, -1.4, 1.45],
     lakes: [
       [-4, 49, 54, 26, -0.25],
-      [-51, 332, 61, 139],
+      [53, 164, 35, 56],
     ],
     sand: [
-      [41, 267, 10, 22],
-      [5, 184, 23, 12, 0.35],
+      [-79, 281, 6, 20],
+      [-41, 199, 8, 17, 0.35],
       [14, 6, 6, 9],
     ],
     lodge: [49, 23],
-    hint: 'Split the lake and the right bunker off the tee. Leave a full wedge into the green.',
+    hint: 'Play left for the dogleg right, or carry the white OB line to the narrow shelf. Lay up before the inlet.',
   },
   {
     name: 'Lodge Lane',
@@ -220,6 +219,14 @@ function ellipse(x, z, [cx, cz, w, d, a = 0]) {
 }
 // Bend offsets the midpoint. Turn shifts the two halves in opposite directions.
 export function center(h, z) {
+  if (h.elbow) {
+    const [x, corner] = h.elbow
+    // A straight drive to the elbow, then a steep diagonal to the lower fairway.
+    if (z >= corner) return x * clamp((h.length - z) / (h.length - corner), 0, 1)
+    const exit = Math.sign(x) * 12
+    if (z > 207) return exit + (x - exit) * (z - 207) / (corner - 207)
+    return exit * clamp(z / 207, 0, 1)
+  }
   if (!h.bend) return 0
   const t = Math.PI * clamp(z / h.length, 0, 1)
   return h.bend * Math.sin(t) + h.turn * Math.sin(2 * t)
@@ -241,12 +248,20 @@ export function bunker(h, x, z) {
 export function greenEdge(h, x, z) {
   return ellipse(x, z, [0, 0, ...h.green]) + 0.62 * Math.cos(x * 0.29 + z * 0.24) + 0.65 * Math.sin(z * 0.4)
 }
+// Negative inside the staked cut. Only ground contact costs a stroke.
+export function boundary(h, x, z) {
+  if (!h.elbow) return 100
+  const carry = Math.max(283 - z, z - 380, -40 - x, x - 42)
+  const right = Math.max(226 - z, z - 310, -5 - x, x - 42)
+  return Math.min(carry, right)
+}
 export function fairway(h, x, z) {
   const half = (h.width ?? 12) + 2.5 * Math.sin(z * 0.055) + 2 * Math.sin(z * 0.025 + 1.8)
-  return Math.max(Math.abs(x - center(h, z)) - half, -z - 5, z - h.length + 26)
+  const main = Math.max(Math.abs(x - center(h, z)) - half, -z - 5, z - h.length + 26)
+  return h.elbow ? Math.min(main, ellipse(x, z, [-16, 252, 9, 33])) : main
 }
 export function lie(h, x, z) {
-  if (Math.abs(x) > 95 || z < -48 || z > h.length + 33) return 'Out'
+  if (boundary(h, x, z) < 0 || Math.abs(x) > 95 || z < -48 || z > h.length + 33) return 'Out'
   if (shore(h, x, z) < 0) return 'Water'
   if (Math.abs(x) < 6 && Math.abs(z - h.length) < 5) return 'Tee'
   if (bunker(h, x, z) < 0) return 'Sand'

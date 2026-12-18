@@ -126,7 +126,11 @@ export function golfer(scene, ballMaterial) {
     const shade = colors.getX(i) / 0.84
     colors.setXYZ(i, shade, shade, shade)
   }
-  animate.shirt = (color) => polo.material.color.set(color)
+  // Both grips share the model's baked red vertex tint.
+  hand.material.vertexColors = freeHand.material.vertexColors = false
+  animate.shirt = (color) => {
+    for (const part of [polo, hand, freeHand]) part.material.color.set(color)
+  }
   animate.hat = wardrobeHats(head)
   animate.body = body
   return animate

@@ -1,6 +1,6 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { sensor, controllerCurve, phonePower, faceOffset, screenUp } from './motion'
+import { phoneSensor, phonePower } from './motion'
 import {
   backswingAngle,
   chargePower,
@@ -173,12 +173,7 @@ function recommend() {
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const shirts = ['#ef392e', '#2878ed', '#16ae59', '#ffda24']
-function revealCourse() {
-  if (!reducedMotion.matches)
-    document.getElementById('root').animate({ opacity: [0, 1] }, { duration: 480, easing: 'ease-out' })
-}
 function enterCourse(showIntro) {
-  revealCourse()
   panel = showIntro && flyovers && !reducedMotion.matches ? 'intro' : ''
   introStart = null
   update()
@@ -335,20 +330,9 @@ function missText(degrees) {
 function strike(p, practice, motion = null) {
   if (!ready || done || panel || flight || !Number.isFinite(p)) return
   if (!practice) scout = false
-  const { power, miss: randomMiss } = resolveSwing(p, ci)
+  const { power, miss } = resolveSwing(p, ci)
   const fromPhone = !!motion
-  const measured = !isPutt(ci) && Number.isFinite(motion?.twist)
-  const miss = randomMiss + (measured ? faceOffset(motion.twist) : 0)
-  const form = Number.isFinite(motion?.alignment) && motion.alignment < 0.85 ? 'Off plane' : ''
-  const direction =
-    power > safePower
-      ? missText(miss)
-      : measured
-        ? Math.abs(miss) >= 0.05
-          ? 'Twist ' + missText(miss)
-          : 'Square'
-        : ''
-  const feedback = [form, direction].filter(Boolean).join(' · ')
+  const feedback = power > safePower ? missText(miss) : ''
   level = power
   swingAt = performance.now()
   releasedFrom = fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
@@ -369,7 +353,7 @@ function strike(p, practice, motion = null) {
   }
   if (level < 0.002) return
   flight = simulate(h, x, z, angle + miss, ci, level, true, wind)
-  flight.perfect = Math.abs(power - sweetSpot()) <= sweetWidth() && !form && Math.abs(miss) < 0.5
+  flight.perfect = Math.abs(power - sweetSpot()) <= sweetWidth() && Math.abs(miss) < 0.5
   flight.surface = surface()
   directShot(flight, h, reducedMotion.matches)
   flight.miss = miss
@@ -463,7 +447,6 @@ let token = '',
   speed = 0,
   debug = false,
   enabled = false,
-  facingUp = null,
   err = '',
   remoteState = {},
   pickingClub = false,
@@ -471,7 +454,7 @@ let token = '',
   result = '',
   status = '',
   lastLive = 0
-const controller = sensor((o) => {
+const controller = phoneSensor((o) => {
   if (o.retry) result = 'Return too far off line · Try again'
   if (o.missed) result = o.missed + ' · Try again'
   if (o.speed !== undefined) {
@@ -482,7 +465,7 @@ const controller = sensor((o) => {
   if (o.hit !== undefined) result = 'Shot'
   if (o.hit !== undefined) status = 'Lift to reset'
   if (seat().linked) send(o)
-}, controllerCurve)
+})
 function send(o) {
   if (phone && remoteState.waiting) return
   seat().send(phone ? { ...o, turn: remoteState.turn } : o)
@@ -584,39 +567,13 @@ ensureLinks(1)
 async function enable() {
   try {
     if (!window.DeviceMotionEvent) throw Error()
-    // Both permission requests must start during the Enable motion tap.
-    const [motion, orientation] = await Promise.allSettled([
-      DeviceMotionEvent.requestPermission?.() ?? 'granted',
-      window.DeviceOrientationEvent?.requestPermission?.() ?? 'granted',
-    ])
-    if (motion.value !== 'granted') throw Error()
-    if (orientation.value === 'granted') {
-      addEventListener('deviceorientation', (e) => {
-        const up = screenUp(e.beta, e.gamma)
-        if (up !== null) facingUp = up
-      })
-    }
+    if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') throw Error()
     enabled = true
     seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
       if (document.hidden || viewingScores || pickingClub || remoteState.waiting || !seat().linked) return
-      const r = e.rotationRate
-      let values = r && [r.alpha, r.beta, r.gamma]
-      const gyro = !!values && values.every(Number.isFinite)
-      if (!values || !values.some(Number.isFinite)) {
-        const a = e.acceleration
-        if (!a || a.x == null) return
-        values = [a.x, a.y, a.z].map((v) => v * 23)
-      }
-      const linear = e.acceleration
-      controller.sample(
-        values.map((v) => v || 0),
-        performance.now(),
-        gyro,
-        facingUp,
-        linear && [linear.x, linear.y],
-      )
+      err = controller.sample(e, performance.now()) ? '' : 'Motion travel unavailable · Check motion access'
     })
   } catch {
     err = 'Open in Safari over HTTPS and allow motion access.'
@@ -751,8 +708,8 @@ function Phone() {
         {err ||
           (enabled
             ? isPutt(s.ci)
-              ? 'Screen up. Hold with your right thumb. Rock back and through smoothly. A longer backswing rolls farther.'
-              : 'Screen up. Swing back and through, keeping your wrist steady. Hold the pad through impact.'
+              ? 'Screen up. Hold the pad and sweep back and through smoothly. A longer backswing rolls farther.'
+              : 'Screen up. Sweep back and through. Hold the pad through impact.'
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
@@ -792,7 +749,7 @@ function Phone() {
               (!lastLive || performance.now() - lastLive > 1500
                 ? 'Waiting for motion data'
                 : result ||
-                  (facingUp === null ? 'Tilt unavailable · Thumb off to practice' : 'Thumb off to practice'))}
+                  'Thumb off to practice')}
           </div>
           <nav>
             <button aria-label="Aim left" onClick={() => send({ action: -1 })}>
@@ -1342,7 +1299,7 @@ function Menu() {
               {debug
                 ? linked
                   ? lastLive && performance.now() - lastLive < 1500
-                    ? speed + ' °/s · ' + latency + ' ms'
+                    ? speed + ' m/s · ' + latency + ' ms'
                     : 'No motion samples'
                   : 'No phone linked'
                 : 'Motion stats'}
@@ -1825,17 +1782,7 @@ async function init() {
         const landed = t - flight.t - flight.duration - flight.windup
         const pause = flight.penalty === 'Water' ? 1050 : flight.sink ? 900 : 720
         if (landed >= pause) {
-          // Keep the shot busy until the old camera is fully hidden.
-          if (!reducedMotion.matches && !flight.fade) {
-            flight.fade = document.getElementById('root').animate(
-              { opacity: [1, 0] }, { duration: 300, easing: 'ease-in-out', fill: 'forwards' },
-            )
-          }
-          if (reducedMotion.matches || flight.fade.playState === 'finished') {
-            flight.fade?.cancel()
-            settle()
-            revealCourse()
-          }
+          settle()
         }
       }
       // The map, scout camera and dots all share one prediction. Recompute

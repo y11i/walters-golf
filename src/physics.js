@@ -23,12 +23,27 @@ export function caddie(h, x, z) {
   if (h.name === 'Split Rock' && surface === 'Tee') ci = 3
   const targetZ = Math.max(0, z - 255)
   const bearing = pinBearing(h, x, z)
-  const route = d > 285 ? Math.atan2(center(h, targetZ) - x, z - targetZ) : bearing
+  const layupZ = z - range(ci, surface)
+  const route = pond && layupZ > 60
+    ? Math.atan2(center(h, layupZ) - x, z - layupZ)
+    : d > 285 ? Math.atan2(center(h, targetZ) - x, z - targetZ) : bearing
   return { ci, angle: Math.round((route - bearing) / rad) }
 }
 // World units are yards. Share the size of the opening with the renderer.
 export const cupRadius = 0.146
+export const ballRadius = 0.061
+export const cupDepth = 0.186
 const captureRadius = cupRadius - 0.012
+// A longer crossing gives gravity more time to pull the ball below the rim.
+// Use the incoming line so the allowance is independent of the simulation step.
+function canDrop(h, p, velocity, rolling) {
+  const speed = velocity.length()
+  if (speed < 1.87) return true
+  if (!rolling || speed >= 2.17) return false
+  const dx = p.x - (h.pinX ?? 0), dz = p.z - (h.pinZ ?? 0)
+  const offset = Math.abs(dx * velocity.z - dz * velocity.x) / (speed * captureRadius)
+  return speed < 1.87 + 0.30 * Math.max(0, 1 - offset ** 2)
+}
 const drag = { Green: 0.68, Fringe: 1.72, Tee: 2.35, Fairway: 1.97, Rough: 5.85, Sand: 14 }
 // Preserve the familiar break over a given putting distance as the green
 // gets faster. The ratio of slope acceleration to friction sets that curve.
@@ -167,7 +182,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
       if (
         capture &&
         pinDistance(h, p.x, p.z) < captureRadius &&
-        velocity.length() < 1.87 &&
+        canDrop(h, p, velocity, rolling) &&
         (pinDistance(h, prev.x, prev.z) > captureRadius ||
           pinDistance(h, p.x, p.z) < pinDistance(h, prev.x, prev.z))
       ) {
@@ -177,15 +192,32 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
         rollStart ??= i
         const lip = p.clone()
         path.push(lip)
-        const steps = Math.round((0.17 * rollRate) / dt)
-        for (let j = 1; j <= steps; j++) {
-          const t = j / steps,
-            horizontal = (1 - t) ** 2
-          p.set(
-            (h.pinX ?? 0) + (lip.x - (h.pinX ?? 0)) * horizontal,
-            lip.y - 0.5 * g * (t * 0.17) ** 2,
-            (h.pinZ ?? 0) + (lip.z - (h.pinZ ?? 0)) * horizontal,
-          )
+        // Integrate in real seconds inside the liner. The rounded lip guides
+        // the center inward until the whole ball clears the opening.
+        const step = dt / rollRate
+        const cx = h.pinX ?? 0, cz = h.pinZ ?? 0
+        const floor = height(h, cx, cz) - cupDepth - 0.005
+        const normal = new Vector3()
+        velocity.y = 0
+        for (let j = 1; j <= Math.ceil(0.62 / step); j++) {
+          velocity.y -= g * step
+          p.addScaledVector(velocity, step)
+          const inset = clamp((lip.y - p.y) / ballRadius, 0, 1)
+          const limit = cupRadius - ballRadius * Math.sqrt(inset * (2 - inset))
+          normal.set(p.x - cx, 0, p.z - cz)
+          const radius = normal.length()
+          if (radius > limit) {
+            normal.normalize()
+            p.addScaledVector(normal, limit - radius)
+            velocity.addScaledVector(normal, -1.32 * Math.max(0, velocity.dot(normal)))
+          }
+          if (p.y <= floor) {
+            p.y = floor
+            velocity.y = velocity.y < -0.12 ? -velocity.y * 0.26 : 0
+            const drag = Math.exp(-14 * step)
+            velocity.x *= drag
+            velocity.z *= drag
+          }
           path.push(p.clone())
         }
         break
@@ -203,6 +235,8 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
   const airTime = (rollAt * dt * 1000) / 1.8
   const rollTime = ((path.length - 1 - rollAt) * dt * 1000) / rollRate
   const dur = Math.max(220, airTime + rollTime)
+  // Score to the pin even when the visible ball rests against the liner.
+  if (sink) p.set(h.pinX ?? 0, p.y, h.pinZ ?? 0)
   return { path, impacts, dur, putt, penalty, sink, cupAt, end: p, dir, treeHit, rollAt, airTime }
 }
 // Use exactly the simulated flight through first contact. Truncate putting
@@ -226,7 +260,7 @@ export function shotGuide(h, x, z, angle, ci, power) {
   return { power, path, landing, carry: Math.hypot(landing.x - x, landing.z - z) }
 }
 export function sample(f, u) {
-  if (u >= 1) return f.end.clone()
+  if (u >= 1) return f.path.at(-1).clone()
   const elapsed = Math.max(0, u) * f.dur
   const j =
       elapsed < f.airTime

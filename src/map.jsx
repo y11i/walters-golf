@@ -8,12 +8,13 @@ function paint(h) {
     d = (canvas.height = 438),
     c = canvas.getContext('2d')
   const image = c.createImageData(w, d),
-    sx = h.par === 3 ? 124 : 169,
+    sx = h.elbow ? 210 : h.par === 3 ? 124 : 169,
     sz = h.length + 78
   const palette = {
     Tee: [181, 231, 77],
     Green: [197, 244, 95],
     Fringe: [104, 176, 50],
+    Out: [131, 92, 77],
     Rough: [49, 142, 71],
     Water: [46, 185, 244],
     Fairway: [133, 207, 68],
@@ -25,7 +26,7 @@ function paint(h) {
         z = (j / d) * sz - 39,
         edge = Math.hypot(x - center(h, z), Math.max(0, -z, z - h.length) * 1.32)
       const border = (h.par === 3 ? 44 : 52) + 3 * Math.sin(z * 0.118) + 2 * Math.cos(x * 0.25 + z * 0.06)
-      if (edge > border || z < -32 || z > h.length + 26) continue
+      if ((edge > border && !(h.elbow && z > 219 && z < 385 && x > -46 && x < 43)) || z < -32 || z > h.length + 26) continue
       const surface = lie(h, x, z),
         col = palette[surface] || palette.Rough
       const factor =

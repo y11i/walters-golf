@@ -22,6 +22,8 @@ export function power(v, [a, b, c]) {
 }
 // Map level travel into the same units as the rotational detector.
 const degreesPerMetre = maxBackswingDegrees / 0.6
+// Keep sensor thresholds and packet units stable. Scale only power and pose.
+const fullArc = level => level ? 1.5 * degreesPerMetre : 170
 const fullReturnSpeed = 3 // metres per second
 
 export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
@@ -30,7 +32,7 @@ export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
   const rate = levelSwing ? peak / degreesPerMetre * 851 / fullReturnSpeed : peak
   const speed = Math.min(maxPower, power(rate, controllerCurve) * 1.38)
   if (!Number.isFinite(swingArc)) return speed // earlier controllers
-  const length = Math.min(maxPower, Math.max(0, swingArc / maxBackswingDegrees))
+  const length = Math.min(maxPower, Math.max(0, swingArc / fullArc(levelSwing)))
   const lengthWeight = ci >= 9 ? 0.6 : 0.4
   return speed * (1 - lengthWeight) + length * lengthWeight
 }
@@ -48,6 +50,24 @@ export function faceOffset(twist) {
   return Math.sign(twist) * Math.min(4, Math.max(0, Math.abs(twist) - 5) * 0.2)
 }
 const median = (a, b, c) => a + b + c - Math.max(a, b, c) - Math.min(a, b, c)
+// The phone uses only gravity-free travel. Never switch input sources mid-shot.
+// Keep the packet scale stable for the paired display and older saved clients.
+export function phoneSensor(send) {
+  const detector = sensor(send, controllerCurve)
+  return {
+    ...detector,
+    get pose() { return detector.pose },
+    sample(event, t) {
+      const a = event.acceleration
+      if (!Number.isFinite(a?.x) || !Number.isFinite(a?.y)) {
+        detector.sample([NaN, 0, 0], t, true, null)
+        return false
+      }
+      detector.sample([0, 0, 0], t, true, null, [a.x, a.y])
+      return true
+    },
+  }
+}
 export function sensor(send, curve) {
   let arm = null,
     spent = false,
@@ -163,8 +183,10 @@ export function sensor(send, curve) {
     }
     track(raw, t, previousUp, acceleration)
     const arc = back ? norm(back.turn) : 0
+    const remaining = arc - (stroke?.distance ?? 0)
+    const shown = putting ? remaining : remaining * maxBackswingDegrees / fullArc(glide?.active)
     const pose = back && isBackswing(arc, t)
-      ? Math.round(Math.min(maxBackswingDegrees, Math.max(1, arc - (stroke?.distance ?? 0))))
+      ? Math.round(Math.min(maxBackswingDegrees, Math.max(1, shown)))
       : 0
     if (pose === 0 ? lastPose === 0 : t - poseTick < (pose === lastPose ? 96 : 32)) return
     lastPose = pose
@@ -188,10 +210,6 @@ export function sensor(send, curve) {
     const accel = gyro && history.every(h => h.acceleration?.every(Number.isFinite)) ? filtered('acceleration') : null
     history.shift()
     let speed = norm(vec)
-    if (t - tick >= 200) {
-      tick = t
-      send({ speed: Math.round(speed) })
-    }
     if (spent || t < lock) return
     if (gyro && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
       if (glide?.active && !accel) return reset()
@@ -206,6 +224,10 @@ export function sensor(send, curve) {
         vec = [rate, 0, 0]
         speed = Math.abs(rate)
       }
+    }
+    if (t - tick >= 200) {
+      tick = t
+      send({ speed: accel ? Math.round(Math.abs(glide?.velocity ?? 0) * 100) / 100 : Math.round(speed) })
     }
     const startBack = () => ({
       rotation: gyro && !putting && !glide?.active ? returnArc() : null,
@@ -370,7 +392,7 @@ export function sensor(send, curve) {
       return
     }
     const form = gyro ? { alignment } : {}
-    if (gyro && f.crossed && arc >= 12 && Math.abs(f.dir[2]) < 0.7) form.twist = f.twist
+    if (!glide?.active && gyro && f.crossed && arc >= 12 && Math.abs(f.dir[2]) < 0.7) form.twist = f.twist
     const peak = f.peak,
       p = power(peak, curve)
     if (!glide?.active && peak >= 100 && f.distance >= 12) previousForward = { axis: f.dir, at: t }

@@ -23,7 +23,7 @@ export const putter = 14
 export const isPutt = (ci) => ci === putter
 // Power controls initial speed. At constant rolling resistance the stopping
 // distance is proportional to speed squared, giving touch near the cup.
-export const puttYards = (power) => clubs[putter][1] * power ** 2
+export const puttYards = (power) => clubs[putter][1] * power ** 2 * (1 + 0.22 * Math.max(0, 1 - 4 * power ** 2) ** 2)
 export function roughLoss(ci) {
   // Higher loft helps the club get through thick grass.
   return ci < 3 ? 30 : ci < 9 ? 25 : 15

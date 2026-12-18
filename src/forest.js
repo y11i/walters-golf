@@ -12,6 +12,7 @@ export function forest(h) {
     trees = [],
     bins = new Map()
   function pine(x, z, size) {
+    if (h.elbow && z > 210 && z < 391 && x > -46 && x < 46) return
     const y = height(h, x, z),
       k = size * (0.73 + rnd() * 0.47)
     if (y < 0.8 || (Math.abs(x - hx) < 20 && Math.abs(z - hz) < 34)) return
