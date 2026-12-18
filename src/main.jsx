@@ -20,10 +20,12 @@ import { hats, assignHats, chooseHat } from './hatSelection'
 import { recordShot } from './records.js'
 import { contactMs, phoneContactMs, directShot } from './shotTime.js'
 import './style.css'
-import { nextPlayer, teeOrder, strokes, winners } from './multiplayer'
+import { nextPlayer, teeOrder, strokes, winners, recordInput } from './multiplayer'
 import { controllerLink } from './controllerLink'
 import { MotionDebugger } from './motionDebugger'
+import { visualSwing } from './visualSwing'
 const phonePoseTimeout = 240
+const clubPreview = visualSwing()
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
@@ -110,6 +112,7 @@ function takeTurn(index) {
   ;({ x, z, n, scores, done, ci, angle } = players[index])
   phonePoseAt = -Infinity
   liveBackswing = lastLive = 0
+  clubPreview.reset()
   swingAt = -5000
   token = ''
   select(online ? players[index].manualPower : null)
@@ -117,8 +120,8 @@ function takeTurn(index) {
 function update() {
   if (phone) return
   const scorecard = draft || panel === 'title' ? undefined : players.map((player, index) => {
-    const { name, hat, scores, n, done } = index === active ? snapshot() : player
-    return { name, hat, scores, n, done }
+    const { name, hat, scores, n, done, inputs } = index === active ? snapshot() : player
+    return { name, hat, scores, n, done, inputs }
   })
   links.forEach((link, i) =>
     link.send({
@@ -200,6 +203,7 @@ function startHole(i, replay = false) {
   scout = false
   phonePoseAt = -Infinity
   liveBackswing = 0
+  clubPreview.reset()
   hi = i
   if (!replay) {
     h = placePin(holes[i])
@@ -220,6 +224,7 @@ function startHole(i, replay = false) {
     name: p.name,
     hat: !i && !replay ? undefined : p.hat,
     scores: p.scores.slice(0, i),
+    inputs: p.inputs?.slice(0, i) ?? [],
     x,
     z,
     n,
@@ -362,12 +367,17 @@ function strike(p, practice, motion = null, resolved = null) {
   const fromPhone = !!motion
   const feedback = power > safePower ? missText(miss) : ''
   level = power
-  swingAt = performance.now()
-  releasedFrom = fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
-  const windup = releasedFrom === null ? contactMs : phoneContactMs
-  phonePoseAt = -Infinity
-  liveBackswing = 0
-  swingPower = Math.min(1, level)
+  // Phone rehearsals already animate from the live pose. A result packet
+  // must not restart that animation or clear its pose mid-swing.
+  if (!(practice && fromPhone)) {
+    swingAt = performance.now()
+    releasedFrom = fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
+    phonePoseAt = -Infinity
+    liveBackswing = 0
+    clubPreview.reset()
+    swingPower = Math.min(1, level)
+  }
+  const windup = practice && fromPhone ? phoneContactMs : releasedFrom === null ? contactMs : phoneContactMs
   if (practice) {
     const trial = predictShot(h, x, z, angle + miss, ci, level)
     const length = Math.hypot(trial.end.x - x, trial.end.z - z)
@@ -381,6 +391,8 @@ function strike(p, practice, motion = null, resolved = null) {
   }
   if (level < 0.002) return
   flight = simulate(h, x, z, angle + miss, ci, level, true, wind)
+  flight.phone = resolved?.phone ?? fromPhone
+  if (!resolved) recordInput(players[active], hi, flight.phone)
   flight.perfect = Math.abs(power - sweetSpot()) <= sweetWidth() && Math.abs(miss) < 0.5
   flight.surface = surface()
   directShot(flight, h, reducedMotion.matches)
@@ -413,6 +425,8 @@ function settle() {
     pinX: h.pinX,
     pinZ: h.pinZ,
   })
+  reaction.penalty = !!f.penalty
+  reaction.input = f.phone ? 'phone' : 'keyboard'
   notice = ''
   until = performance.now() + 3400
   if (!multi()) {
@@ -1499,6 +1513,20 @@ function Portrait({ hat, slot }) {
     </svg>
   )
 }
+function InputBadge({ input, number }) {
+  const label = (number ? 'Shot ' + number + ' · ' : '') + (input === 'phone' ? 'Phone' : 'Keyboard')
+  return (
+    <i className={'inputBadge ' + input} role="img" aria-label={label} title={label}>
+      {input === 'phone' ? <Icon name="phone" /> : (
+        <svg viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <rect x="1" y="1" width="18" height="12" rx="2" />
+          <path d="M3.5 4.3h13M3.5 7.1h13" strokeDasharray="1.8 1.9" />
+          <path d="M6 10h8" />
+        </svg>
+      )}
+    </i>
+  )
+}
 function Card({ roster = players, hole = hi }) {
   return (
     <table>
@@ -1520,11 +1548,18 @@ function Card({ roster = players, hole = hi }) {
         {roster.map((p, j) => (
           <tr key={j}>
             <th className="playerName">
-              <span><Portrait hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}</span>
+              <span><Portrait hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}
+                {p.inputs?.some((shots) => shots?.includes('keyboard')) && <InputBadge input="keyboard" />}
+              </span>
             </th>
             {holes.map((v, i) => (
               <td key={i} className={p.scores[i] < v.par ? 'under' : p.scores[i] > v.par ? 'over' : ''}>
                 {p.scores[i] ?? (hole === i ? p.n || '–' : '–')}
+                {p.inputs?.[i]?.length > 0 && (
+                  <div className="shotInputs">
+                    {p.inputs[i].map((input, k) => <InputBadge key={k} input={input} number={k + 1} />)}
+                  </div>
+                )}
               </td>
             ))}
             <th>{strokes(p) || '–'}</th>
@@ -1750,6 +1785,7 @@ function Menu() {
                     ? resultName(n, h.par)
                     : 'Stroke limit'}
             </h2>
+            {reaction && <div className="eyebrow">Last shot <InputBadge input={reaction.input} /></div>}
             {made && reaction && !multi() && (
               <div className="madeShot">
                 {reaction.title} · {reaction.detail}
@@ -2063,8 +2099,8 @@ function TV() {
       {reaction && t < until && !held && !armed && !flight && !panel && !done && !scout && !stale && (
         <>
           <Celebration tier={reaction.tier} />
-          <div role="status" className={'shotResult' + (reaction.reward ? ' earned' : '')}>
-            <strong>{reaction.title}</strong>
+          <div role="status" className={'shotResult' + (reaction.penalty ? ' risk' : reaction.reward ? ' earned' : '')}>
+            <strong>{reaction.title} <InputBadge input={reaction.input} /></strong>
             <span>{reaction.detail}</span>
           </div>
         </>
@@ -2213,9 +2249,13 @@ async function init() {
       if (held) level = chargePower(t - held, ci, training)
       const phonePose =
         t - phonePoseAt <= phonePoseTimeout && !panel && !done && !flight && !held ? phoneBackswing : 0
-      const blend = 1 - Math.exp(-Math.max(0, t - previousFrame) / 32)
-      liveBackswing += (phonePose - liveBackswing) * blend
-      if (!phonePose && liveBackswing < 0.001) liveBackswing = 0
+      const frameMs = Math.max(0, t - previousFrame)
+      if (armed) {
+        clubPreview.reset()
+        liveBackswing += (phonePose - liveBackswing) * (1 - Math.exp(-frameMs / 32))
+      } else {
+        liveBackswing = clubPreview.update(phonePose, frameMs / 1000)
+      }
       previousFrame = t
       if (flight) {
         const landed = t - flight.t - flight.duration - flight.windup

@@ -209,8 +209,7 @@ article h2,
 .aim,
 .play button,
 .play > span,
-.pinLabel span,
-.toast {
+.pinLabel span {
   background: var(--pane);
   box-shadow: 0 1px 4px #08293a22;
   border-radius: 6px;
@@ -287,8 +286,10 @@ article h2,
 .toast {
   top: 23%;
   left: 50%;
-  padding: 9px 18px;
-  font-size: 17px;
+  padding: 7px 16px;
+  max-width: 92vw;
+  white-space: normal;
+  font: 400 clamp(19px, 2.8vh, 25px)/1.1 var(--display);
 }
 .toast.scout {
   pointer-events: auto;
@@ -468,9 +469,7 @@ footer {
 .fill.over {
   background: linear-gradient(90deg, #de4b36, #ff8063);
 }
-.toast.risk {
-  background: #852f27ed;
-}
+
 .scale {
   position: relative;
   height: 17px;
@@ -574,10 +573,6 @@ article {
   max-height: 94dvh;
   overflow: auto;
   padding: 28px;
-  border: 1px solid #ffffff50;
-  border-radius: 14px;
-  background: #0e3145f5;
-  box-shadow: 0 14px 44px #03245580;
 }
 article h2,
 .remote h2 {
@@ -1123,36 +1118,33 @@ nav {
   width: max-content;
   max-width: 90vw;
   text-align: center;
-  padding: 10px 24px 12px;
-  border-radius: 12px;
-  background: #0c3045f2;
-  border: 1px solid #ffffff66;
-  box-shadow: 0 4px 16px #081d3633;
-  font-size: clamp(14px, 1.7vh, 18px);
-  animation: shotIn .28s ease-out;
+  font-size: clamp(14px, 1.9vh, 18px);
+  animation: shotIn .2s steps(5) both;
 }
 .shotResult strong {
   display: block;
-  font-size: clamp(22px, 3.6vh, 36px);
-  line-height: 1.15;
-  margin-bottom: 4px;
-  letter-spacing: -.025em;
+  padding: 7px 18px 2px;
+  font: 400 clamp(25px, 4vh, 36px)/1 var(--display);
+  color: inherit;
 }
-.shotResult.earned {
-  border-color: #ffdf76;
-  background: linear-gradient(120deg, #105457, #0b3045);
+.shotResult > span {
+  display: block;
+  padding: 0 16px 8px;
+  font-weight: 600;
 }
-.shotResult.earned strong, .madeShot { color: #ffdf76 }
+.shotResult.earned .inputBadge { box-shadow: 0 0 0 2px var(--ink) }
+.madeShot { color: var(--gold) }
 .madeShot { margin-top: 6px; font-weight: 700; font-size: 18px }
 @keyframes shotIn {
   from { opacity: 0; transform: translate(-50%, -9px) scale(.92) }
 }
 @media (max-width: 900px) {
-  .shotResult { top: max(90px, 14%); padding: 7px 15px; }
+  .shotResult { top: max(90px, 14%); }
 }
 @media (max-height: 480px) {
-  .shotResult { top: 20%; padding: 4px 12px; }
-  .shotResult strong { font-size: 18px; }
+  .shotResult { top: 20%; }
+  .shotResult strong { font-size: 21px; padding: 4px 10px }
+  .shotResult > span { padding: 3px 10px }
 }
 @media (prefers-reduced-motion: reduce) {
   .shotResult { animation: none }
@@ -1164,11 +1156,11 @@ nav {
 }
 .seat b, .turnBadge b {
   display:grid; place-items:center; background:#ffdf76; color:var(--deep);
-  border-radius:50%; width:28px; height:28px;
+  width:28px; height:28px;
 }
 .seat input {
   min-width:0; font:inherit; color:white; padding:10px; background:#082434;
-  border-radius:6px; border:1px solid #ffffff55; user-select:text; -webkit-user-select:text;
+  border-radius:0; border:1px solid #ffffff55; user-select:text; -webkit-user-select:text;
 }
 .seat input::placeholder {color:#cee5ef}
 .seat button {padding:10px 5px}
@@ -1177,7 +1169,7 @@ nav {
 .turnBadge {
   width:max-content; margin-top:6px;
   display:flex; align-items:center; gap:10px; padding:7px 15px 7px 8px;
-  font-weight:bold; background:#082e42ed; border-radius:40px; pointer-events:none;
+  font-weight:bold; pointer-events:none;
 }
 .turnBadge small {color:#ffdf76}
 .playerName {max-width:105px; overflow-wrap:anywhere}
@@ -1191,7 +1183,7 @@ nav {
 
 /* Arcade scoreboards and controls */
 .hole, .tools, .club, .aim, .play button, .play > span, .pinLabel span,
-.flightProfile, .meter, article, .toast:not(.risk) {
+.flightProfile, .meter, article, .toast, .shotResult, .turnBadge {
   border-radius: 0;
   background: #10373acc;
   box-shadow: 0 0 0 2px var(--ink), 3px 4px var(--ink), inset 0 2px #ffffff33;
@@ -1240,8 +1232,11 @@ kbd, .track, .fill, .ticks, article button, table {border-radius: 0}
 kbd {box-shadow: 0 2px currentColor}
 .fill:not(.over) {background: var(--gold)}
 .overlay {backdrop-filter: none; background: #031d24a1}
-.meter, article {background: #10373af5}
-article {border: 2px solid var(--paper)}
+.meter, article, .toast, .turnBadge {background: #10373af5}
+.shotResult {background: #10373a}
+article, .toast, .shotResult {border: 2px solid var(--paper)}
+.toast.risk, .shotResult.risk {background: #963325; color: var(--paper)}
+.shotResult.earned {background: var(--gold); color: var(--ink)}
 article h2 {color: var(--gold)}
 tr:first-child {background: var(--ink)}
 tr:nth-child(2) {background: #d3e8cf}
@@ -1455,7 +1450,7 @@ table {background: var(--paper); color: var(--ink)}
   font-weight:bold;
   color:#ffdf76;
 }
-.inviteCode {background:#082434; padding:12px; border-radius:12px}
+.inviteCode {background:var(--ink); padding:12px}
 .inviteCode strong {color:#ffdf76; letter-spacing:.12em; font-size:26px; user-select:all; -webkit-user-select:all}
 .setup .onlineSeat {grid-template-columns:28px minmax(0,1fr) 105px 30px; gap:6px}
 .onlineSeat span {color:#cee5ef}
@@ -1503,3 +1498,34 @@ table {background: var(--paper); color: var(--ink)}
   align-items: center;
 }
 .roller::after { content: ""; height: 4px; background: var(--gold) }
+
+.inputBadge {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 24px;
+  height: 19px;
+  background: var(--gold);
+  color: #092e36;
+  flex: none;
+}
+.inputBadge svg { width: 18px; height: 14px }
+.inputBadge.phone { background: #bcebdd }
+.playerName .inputBadge { width: 20px; height: 16px }
+.playerName .inputBadge svg { width: 16px }
+.shotInputs {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: 100%;
+  contain: inline-size;
+  margin-top: 3px;
+}
+.shotInputs .inputBadge { width: 14px; height: 12px }
+.shotInputs svg { width: 12px; height: 10px }
+@media (max-width: 600px) {
+  .shotInputs { gap: 1px }
+  .shotInputs .inputBadge { width: 10px; height: 9px }
+  .shotInputs svg { width: 9px; height: 8px }
+}

@@ -21,10 +21,10 @@ class Client extends EventTarget {
     this.readyState = 3
     this.dispatchEvent(new Event('close'))
   }
-  swing() {
+  swing(phone = false) {
     const { revision, game } = this.state
     const { ci, angle } = game.players[game.active]
-    this.input({ type: 'swing', power: 0.6, ci, angle, revision })
+    this.input({ type: 'swing', power: 0.6, ci, angle, revision, phone })
   }
 }
 
@@ -113,4 +113,21 @@ test('manual distance follows aim across screens and clears after a swing', () =
   assert.equal(guest.state.game.players[0].manualPower, 0.72)
   host.swing()
   assert.equal(guest.state.game.players[0].manualPower, null)
+})
+
+test('one computer swing marks only that golfer through later phone shots and holes', () => {
+  const host = new Client(new Lobby(), true)
+  host.input({ type: 'add' })
+  host.input({ type: 'start' })
+  const marks = () => host.state.game.players.map((p) => p.inputs.flat().includes('keyboard'))
+  host.swing()
+  assert.deepEqual(marks(), [true, false])
+  for (let i = 0; i < 24 && !host.state.game.players.every((p) => p.done); i++) host.swing(true)
+  assert.equal(host.state.game.players[0].inputs[0][0], 'keyboard')
+  assert.equal(host.state.game.players[0].inputs[0][1], 'phone')
+  host.input({ type: 'next', revision: host.state.revision })
+  assert.equal(host.state.game.hi, 1)
+  assert.deepEqual(marks(), [true, false])
+  host.input({ type: 'restart', revision: host.state.revision })
+  assert.deepEqual(marks(), [false, false])
 })

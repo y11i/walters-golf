@@ -71,7 +71,7 @@ const median = (a, b, c) => a + b + c - Math.max(a, b, c) - Math.min(a, b, c)
 // The phone uses only gravity-free travel. Never switch input sources mid-shot.
 // Keep the packet scale stable for the paired display and older saved clients.
 export function phoneSensor(send) {
-  const detector = sensor(send, controllerCurve)
+  const detector = sensor(send, controllerCurve, { freePractice: true })
   const frame = new Euler(0, 0, 0, 'ZXY')
   const orientation = new Quaternion()
   const acceleration = new Vector3()
@@ -99,7 +99,7 @@ export function phoneSensor(send) {
     },
   }
 }
-export function sensor(send, curve) {
+export function sensor(send, curve, { freePractice = false } = {}) {
   let arm = null,
     spent = false,
     last = null,
@@ -107,6 +107,7 @@ export function sensor(send, curve) {
     poseTick = -Infinity,
     lastPose = 0,
     lock = 0
+  let actualQuiet = 0
   let putterSelected = false,
     putting = false,
     facingUp = null,
@@ -161,10 +162,11 @@ export function sensor(send, curve) {
   function stance() {
     if (back) return 'swing'
     if (facingUp === false) return 'tilt'
+    if (freePractice && !putting && !arm && last !== null) return 'ready'
     return quiet >= dwell() ? 'ready' : 'settle'
   }
   function press() {
-    const atRest = stance() === 'ready'
+    const atRest = stance() === 'ready' && (!freePractice || putting || actualQuiet >= dwell())
     reset()
     // Preserve the two quiet samples so a sweep starting on touch is visible.
     if (!atRest || (!putting && !history.every(h => h.acceleration))) history = []
@@ -295,8 +297,15 @@ export function sensor(send, curve) {
     let vec = filtered('raw')
     const accel = gyro && history.every(h => h.acceleration?.every(Number.isFinite)) ? filtered('acceleration') : null
     history.shift()
+    actualQuiet = accel && norm(accel) < motionFloor() ? actualQuiet + dt : 0
     let speed = norm(vec)
     if (spent || t < lock) return
+    // Practice can start from the current grip without a new address pause.
+    if (freePractice && !putting && !arm && !back) {
+      quiet = dwell()
+      recoveryReady = true
+      settleUntil = 0
+    }
     // Do not let the end of a rehearsal's follow-through become the next
     // backswing. This is separate from the shorter lock so the UI can reset
     // promptly while the detector still waits for a real address pause.

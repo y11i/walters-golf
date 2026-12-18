@@ -863,8 +863,12 @@ test('phone ignores hand adjustments, low sensor drift and motion already underw
     move(-a, m)
     move(a, m)
     move(0, 60)
-    assert.ok(!events.some(o => 'hit' in o || 'practice' in o), kind)
-    if (kind !== 'recoil') assert.ok(!events.some(o => o.backswing), kind)
+    if (kind === 'moving' && !live) {
+      // Free practice may recognize a sweep already underway.
+      assert.ok(!events.some(o => 'hit' in o))
+      events.length = 0
+    } else assert.ok(!events.some(o => 'hit' in o || 'practice' in o), kind)
+    if (kind !== 'recoil' && kind !== 'moving') assert.ok(!events.some(o => o.backswing), kind)
     move(4, 20)
     move(-4, 40)
     move(4, 20)

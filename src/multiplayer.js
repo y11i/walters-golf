@@ -31,3 +31,9 @@ export function winners(players) {
   const low = Math.min(...players.map(strokes))
   return players.filter((p) => strokes(p) === low).map((p) => p.name)
 }
+
+export function recordInput(player, hole, phone) {
+  player.inputs ??= []
+  player.inputs[hole] ??= []
+  player.inputs[hole].push(phone ? 'phone' : 'keyboard')
+}

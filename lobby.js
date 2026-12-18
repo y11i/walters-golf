@@ -1,6 +1,6 @@
 import { holes, placePin, holeWind, lie } from './src/holes.js'
 import { bag, caddie, simulate } from './src/physics.js'
-import { teeOrder, nextPlayer } from './src/multiplayer.js'
+import { teeOrder, nextPlayer, recordInput } from './src/multiplayer.js'
 import { resolveSwing } from './src/swing.js'
 import { hats, assignHats, chooseHat } from './src/hatSelection.js'
 
@@ -138,6 +138,7 @@ export class Lobby {
         if (m.type === 'swing' && Number.isFinite(m.power) && m.power >= 0.002) {
           const shot = { phone: m.phone === true, ...resolveSwing(m.power, p.ci), angle: p.angle, ci: p.ci }
           const f = simulate(this.h, p.x, p.z, p.angle + shot.miss, p.ci, shot.power, true, g.wind)
+          recordInput(p, g.hi, shot.phone)
           p.n += f.penalty ? 2 : 1
           if (!f.penalty) Object.assign(p, { x: f.end.x, z: f.end.z })
           if (f.sink || p.n >= this.h.par + 5) {
@@ -160,6 +161,7 @@ export class Lobby {
     const h = (this.h = replay ? this.h : placePin(holes[hi]))
     const players = this.seats.map((s, i) => ({
       name: s.name.trim() || 'Player ' + (i + 1),
+      inputs: this.game?.players[i]?.inputs?.slice(0, hi) ?? [],
       scores: this.game?.players[i].scores.slice(0, hi) || [],
       hat: hi || replay ? this.game.players[i].hat : undefined,
       x: 0,
