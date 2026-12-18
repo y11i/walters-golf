@@ -959,10 +959,10 @@ function Logo() {
     </div>
   )
 }
-function setup() {
-  draft = multi() ? players.map((p) => p.name) : ['', '']
+function setup(solo = false) {
+  draft = solo ? [multi() ? '' : players[0].name] : multi() ? players.map((p) => p.name) : ['', '']
   pairing = -1
-  ensureLinks(draft.length)
+  ensureLinks(Math.max(players.length, draft.length))
   openPanel('setup')
 }
 function cancelSetup() {
@@ -1446,7 +1446,8 @@ const FlightProfile = React.memo(function FlightProfile({ guide, rangeYd }) {
 })
 function Opening() {
   const next = done && hi < holes.length - 1
-  const label = next ? 'Next hole' : done ? 'View results' : hi || n || multi() ? 'Continue' : 'Play golf'
+  const savedRound = done || hi > 0 || n > 0 || multi()
+  const label = next ? 'Next hole' : done ? 'View results' : 'Continue'
   if (panel === 'intro')
     return (
       <button className="flyover" onClick={() => openPanel('')} aria-label="Skip flyover">
@@ -1475,11 +1476,15 @@ function Opening() {
           {best ? '　 ·　 Best ' + best : ''}
         </p>
         <div className="roundOptions">
-          <button className="teeOff" onClick={play}>
-            {seat().current && label === 'Play golf' ? 'Start round' : label}
-            {multi() ? ' · ' + players.length + ' players' : ''}
+          {savedRound && (
+            <button className="teeOff" onClick={play}>
+              {label}{multi() ? ' · ' + players.length + ' players' : ''}
+            </button>
+          )}
+          <button className="teeOff group" onClick={savedRound ? () => setup(true) : play}>
+            Single Player
           </button>
-          <button className="teeOff group" onClick={setup}>
+          <button className="teeOff group" onClick={() => setup()}>
             Multiplayer
           </button>
         </div>
