@@ -658,7 +658,7 @@ test('controlled travel reaches full power while a fast flick stays short', () =
 
 test('phone practice and hits use travel alone, including on phones without rotation data', () => {
   for (const putting of [false, true]) for (const armed of [false, true]) {
-    function replay(rotationRate, scale) {
+    function replay(rotationRate, scale, liftEarly = false) {
       const out = []
       const s = phoneSensor(o => out.push(o))
       s.setPutting(putting)
@@ -674,6 +674,7 @@ test('phone practice and hits use travel alone, including on phones without rota
       move(-a, 25)
       move(0, 25)
       move(-a, 25)
+      if (liftEarly) s.lift()
       move(a, 25)
       move(0, 40)
       return out.filter(o => o.practice !== undefined || o.hit !== undefined)
@@ -681,6 +682,7 @@ test('phone practice and hits use travel alone, including on phones without rota
     const twist = {alpha: 420, beta: -250, gamma: 680}
     assert.equal(replay(twist, 0).length, 0)
     const [plain] = replay(null, 1)
+    if (armed) assert.deepEqual(replay(null, 1, true).map(o => o.hit), [plain.hit])
     const shots = replay(twist, 1)
     assert.equal(shots.length, 1)
     assert.ok(armed ? shots[0].hit > 0 : shots[0].practice > 0)
@@ -874,5 +876,21 @@ test('phone ignores hand adjustments, low sensor drift and motion already underw
     move(4, 20)
     move(0, 35)
     assert.equal(events.filter(o => (live ? 'hit' : 'practice') in o).length, 1, kind)
+  }
+})
+
+test('lifting during the return allows brief follow-through on the same shot', () => {
+  for (const mode of ['finish', 'cancel', 'timeout']) {
+    const { s, move, events, out } = setup()
+    s.press()
+    move(0, 320)
+    move(180, 400)
+    move(-1000, 48)
+    s.lift()
+    if (mode === 'cancel') s.cancel()
+    if (mode === 'timeout') move(0, 192)
+    move(-1000, 144)
+    assert.deepEqual(events().filter(o => o.hit).map(o => o.token),
+      mode === 'finish' ? [out.find(o => o.arm).arm] : [])
   }
 })

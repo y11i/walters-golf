@@ -142,7 +142,21 @@ export function sensor(send, curve, { freePractice = false } = {}) {
   }
   // A deliberate lift can arrive before the 100 ms power window fills.
   // Never commit a partial backswing, interrupted touch or disconnect.
+  let liftTimer = null
+  let liftDeadline = 0
+  function clearLift() {
+    clearTimeout(liftTimer)
+    liftTimer = null
+  }
   function lift() {
+    // Allow the current forward stroke to reach contact after thumb-up.
+    if (arm && stroke && !stroke.crossed && stroke.moving > 0) {
+      if (liftTimer === null) {
+        liftDeadline = last + 160
+        liftTimer = setTimeout(cancel, 160)
+      }
+      return
+    }
     if (!putting && arm && stroke?.crossed && stroke.moving >= 0.045 && stroke.peak >= 34 && stroke.distance >= stroke.required)
       finish(last)
     else if (arm && !spent && back && !putting && !completeArc(last) && lastPose)
@@ -150,6 +164,7 @@ export function sensor(send, curve, { freePractice = false } = {}) {
     cancel()
   }
   function cancel() {
+    clearLift()
     arm = null
     spent = false
     reset()
@@ -166,6 +181,7 @@ export function sensor(send, curve, { freePractice = false } = {}) {
     return quiet >= dwell() ? 'ready' : 'settle'
   }
   function press() {
+    clearLift()
     const atRest = stance() === 'ready' && (!freePractice || putting || actualQuiet >= dwell())
     reset()
     // Preserve the two quiet samples so a sweep starting on touch is visible.
@@ -238,7 +254,12 @@ export function sensor(send, curve, { freePractice = false } = {}) {
       reset()
       history = []
     }
+    if (liftTimer !== null && t > liftDeadline) return cancel()
     track(raw, t, previousUp, acceleration, spin)
+    if (liftTimer !== null) {
+      if (!stroke) return cancel()
+      if (stroke.crossed) return lift()
+    }
     // A biased acceleration integral can keep growing after the hand returns
     // to address. Discard a stalled rehearsal once the grip has settled.
     if (!glide && orientation && spin < 35 && acceleration && norm(acceleration) < 1.15) {

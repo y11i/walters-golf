@@ -23,9 +23,7 @@ import './style.css'
 import { nextPlayer, teeOrder, strokes, winners, recordInput } from './multiplayer'
 import { controllerLink } from './controllerLink'
 import { MotionDebugger } from './motionDebugger'
-import { visualSwing } from './visualSwing'
 const phonePoseTimeout = 240
-const clubPreview = visualSwing()
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
@@ -112,7 +110,6 @@ function takeTurn(index) {
   ;({ x, z, n, scores, done, ci, angle } = players[index])
   phonePoseAt = -Infinity
   liveBackswing = lastLive = 0
-  clubPreview.reset()
   swingAt = -5000
   token = ''
   select(online ? players[index].manualPower : null)
@@ -203,7 +200,6 @@ function startHole(i, replay = false) {
   scout = false
   phonePoseAt = -Infinity
   liveBackswing = 0
-  clubPreview.reset()
   hi = i
   if (!replay) {
     h = placePin(holes[i])
@@ -367,17 +363,13 @@ function strike(p, practice, motion = null, resolved = null) {
   const fromPhone = !!motion
   const feedback = power > safePower ? missText(miss) : ''
   level = power
-  // Phone rehearsals already animate from the live pose. A result packet
-  // must not restart that animation or clear its pose mid-swing.
-  if (!(practice && fromPhone)) {
-    swingAt = performance.now()
-    releasedFrom = fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
-    phonePoseAt = -Infinity
-    liveBackswing = 0
-    clubPreview.reset()
-    swingPower = Math.min(1, level)
-  }
-  const windup = practice && fromPhone ? phoneContactMs : releasedFrom === null ? contactMs : phoneContactMs
+  // Rehearsals play a full swing once the detector has measured power.
+  swingAt = performance.now()
+  releasedFrom = !practice && fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
+  phonePoseAt = -Infinity
+  liveBackswing = 0
+  swingPower = Math.min(1, level)
+  const windup = releasedFrom === null ? contactMs : phoneContactMs
   if (practice) {
     const trial = predictShot(h, x, z, angle + miss, ci, level)
     const length = Math.hypot(trial.end.x - x, trial.end.z - z)
@@ -426,7 +418,7 @@ function settle() {
     pinZ: h.pinZ,
   })
   reaction.penalty = !!f.penalty
-  reaction.input = f.phone ? 'phone' : 'keyboard'
+  reaction.keyboard = !f.phone
   notice = ''
   until = performance.now() + 3400
   if (!multi()) {
@@ -556,7 +548,7 @@ const controller = phoneSensor((o) => {
   }
   if (o.practice !== undefined) result = 'Practice'
   if (o.hit !== undefined) result = 'Shot'
-  if (o.hit !== undefined) status = 'Lift to reset'
+  if (status && o.hit !== undefined) status = 'Lift to reset'
   if (seat().linked) send(o)
 })
 function send(o) {
@@ -641,7 +633,7 @@ function receive(link, o, now) {
     until = 0
     scout = false
   }
-  if (Number.isFinite(o.backswing)) {
+  if (armed && Number.isFinite(o.backswing)) {
     phoneBackswing = backswingAngle(o.backswing, isPutt(ci))
     phonePoseAt = phoneBackswing ? now : -Infinity
   }
@@ -1513,17 +1505,14 @@ function Portrait({ hat, slot }) {
     </svg>
   )
 }
-function InputBadge({ input, number }) {
-  const label = (number ? 'Shot ' + number + ' · ' : '') + (input === 'phone' ? 'Phone' : 'Keyboard')
+function KeyboardBadge({ label = 'Keyboard shot' }) {
   return (
-    <i className={'inputBadge ' + input} role="img" aria-label={label} title={label}>
-      {input === 'phone' ? <Icon name="phone" /> : (
-        <svg viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-          <rect x="1" y="1" width="18" height="12" rx="2" />
-          <path d="M3.5 4.3h13M3.5 7.1h13" strokeDasharray="1.8 1.9" />
-          <path d="M6 10h8" />
-        </svg>
-      )}
+    <i className="inputBadge" role="img" aria-label={label} title={label}>
+      <svg viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <rect x="1" y="1" width="18" height="12" rx="2" />
+        <path d="M3.5 4.3h13M3.5 7.1h13" strokeDasharray="1.8 1.9" />
+        <path d="M6 10h8" />
+      </svg>
     </i>
   )
 }
@@ -1549,17 +1538,13 @@ function Card({ roster = players, hole = hi }) {
           <tr key={j}>
             <th className="playerName">
               <span><Portrait hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}
-                {p.inputs?.some((shots) => shots?.includes('keyboard')) && <InputBadge input="keyboard" />}
+                {p.inputs?.some((shots) => shots?.includes('keyboard')) && <KeyboardBadge label="Keyboard used this round" />}
               </span>
             </th>
             {holes.map((v, i) => (
               <td key={i} className={p.scores[i] < v.par ? 'under' : p.scores[i] > v.par ? 'over' : ''}>
                 {p.scores[i] ?? (hole === i ? p.n || '–' : '–')}
-                {p.inputs?.[i]?.length > 0 && (
-                  <div className="shotInputs">
-                    {p.inputs[i].map((input, k) => <InputBadge key={k} input={input} number={k + 1} />)}
-                  </div>
-                )}
+                {p.inputs?.[i]?.includes('keyboard') && <KeyboardBadge label={`Keyboard used on hole ${i + 1}`} />}
               </td>
             ))}
             <th>{strokes(p) || '–'}</th>
@@ -1785,7 +1770,7 @@ function Menu() {
                     ? resultName(n, h.par)
                     : 'Stroke limit'}
             </h2>
-            {reaction && <div className="eyebrow">Last shot <InputBadge input={reaction.input} /></div>}
+            {reaction?.keyboard && <div className="eyebrow">Last shot <KeyboardBadge /></div>}
             {made && reaction && !multi() && (
               <div className="madeShot">
                 {reaction.title} · {reaction.detail}
@@ -2011,7 +1996,7 @@ function TV() {
             '%' +
             (isPutt(ci) ? ' · ' + yd(puttYards(meter)) + ' flat' : '')
         : armed
-          ? 'Armed · Lift to cancel'
+          ? 'Armed · Swing to shoot'
           : t < until
             ? notice
             : ''
@@ -2100,7 +2085,7 @@ function TV() {
         <>
           <Celebration tier={reaction.tier} />
           <div role="status" className={'shotResult' + (reaction.penalty ? ' risk' : reaction.reward ? ' earned' : '')}>
-            <strong>{reaction.title} <InputBadge input={reaction.input} /></strong>
+            <strong>{reaction.title} {reaction.keyboard && <KeyboardBadge />}</strong>
             <span>{reaction.detail}</span>
           </div>
         </>
@@ -2250,12 +2235,8 @@ async function init() {
       const phonePose =
         t - phonePoseAt <= phonePoseTimeout && !panel && !done && !flight && !held ? phoneBackswing : 0
       const frameMs = Math.max(0, t - previousFrame)
-      if (armed) {
-        clubPreview.reset()
-        liveBackswing += (phonePose - liveBackswing) * (1 - Math.exp(-frameMs / 32))
-      } else {
-        liveBackswing = clubPreview.update(phonePose, frameMs / 1000)
-      }
+      if (armed) liveBackswing += (phonePose - liveBackswing) * (1 - Math.exp(-frameMs / 32))
+      else liveBackswing = 0
       previousFrame = t
       if (flight) {
         const landed = t - flight.t - flight.duration - flight.windup

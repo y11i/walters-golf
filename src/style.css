@@ -1510,22 +1510,11 @@ table {background: var(--paper); color: var(--ink)}
   flex: none;
 }
 .inputBadge svg { width: 18px; height: 14px }
-.inputBadge.phone { background: #bcebdd }
 .playerName .inputBadge { width: 20px; height: 16px }
 .playerName .inputBadge svg { width: 16px }
-.shotInputs {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  width: 100%;
-  contain: inline-size;
-  margin-top: 3px;
-}
-.shotInputs .inputBadge { width: 14px; height: 12px }
-.shotInputs svg { width: 12px; height: 10px }
+td .inputBadge { display: grid; margin: 3px auto 0; width: 16px; height: 13px }
+td .inputBadge svg { width: 14px; height: 11px }
 @media (max-width: 600px) {
-  .shotInputs { gap: 1px }
-  .shotInputs .inputBadge { width: 10px; height: 9px }
-  .shotInputs svg { width: 9px; height: 8px }
+  td .inputBadge { width: 13px; height: 11px }
+  td .inputBadge svg { width: 11px; height: 9px }
 }
