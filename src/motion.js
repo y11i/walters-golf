@@ -43,11 +43,11 @@ export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
   const speed = Math.min(maxPower, power(rate, controllerCurve) * 1.38)
   if (!Number.isFinite(swingArc)) return speed // earlier controllers
   const length = Math.min(maxPower, Math.max(0, swingArc / fullArc(levelSwing)))
-  const lengthWeight = levelSwing ? (ci >= 9 ? 0.75 : 0.65) : (ci >= 9 ? 0.6 : 0.4)
+  const lengthWeight = levelSwing ? 0.75 : 0.6
   const regular = speed * (1 - lengthWeight) + length * lengthWeight
-  if (!levelSwing || ci < 9 || length >= 0.65) return regular
+  if (!levelSwing || length >= 0.65) return regular
 
-  // Give short wedges room for a natural through-swing. Scale by takeaway
+  // Give short shots room for a natural through-swing. Scale by takeaway
   // length and limit the effect of a quick wrist flick, then blend back to
   // the stock curve as the backswing approaches half a metre.
   const touch = 0.65 * (0.85 * length + 0.15 * Math.min(speed, length * 1.5))

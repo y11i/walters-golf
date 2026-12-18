@@ -579,16 +579,19 @@ test('a thumb tap, low acceleration noise and a cancelled level takeaway cannot 
   assert.ok(!out.some(o => o.hit || o.practice))
 })
 
-test('woods share iron power and wedges favor length over speed', () => {
+test('all full-swing clubs share the wedge strength calculation', () => {
   const short = {peak: 851, swingArc: 34}
   const long = {peak: 851, swingArc: 136}
-  for (let ci = 1; ci <= 8; ci++) assert.equal(phonePower(short, ci), phonePower(short, 0))
-  for (const ci of [0, 9]) {
-    assert.ok(phonePower(long, ci) > phonePower(short, ci))
-    assert.ok(phonePower(short, ci) > phonePower({...short, peak: 400}, ci))
+  for (const swing of [short, long, {...short, peak: 400}, {...long, peak: 400}]) {
+    for (const levelSwing of [false, true]) {
+      const input = {...swing, levelSwing}
+      for (let ci = 1; ci < 14; ci++) assert.equal(phonePower(input, ci), phonePower(input, 0))
+    }
   }
-  assert.ok(phonePower(short, 9) < phonePower(short, 0))
-  assert.ok(phonePower({...long, peak: 400}, 9) > phonePower({...long, peak: 400}, 0))
+  assert.ok(phonePower(long, 0) > phonePower(short, 0))
+  assert.ok(phonePower(short, 0) > phonePower({...short, peak: 400}, 0))
+  const briskShort = {levelSwing: true, swingArc: 0.28 * 85 / 0.6, peak: 3 * 85 / 0.6}
+  assert.ok(phonePower(briskShort, 0) < 0.25)
 })
 
 for (const ms of [8, 16, 20, 33]) {
