@@ -1,8 +1,9 @@
 // Critically damped display spring. It only affects the rendered club.
 export function visualSwing() {
   let value = 0, velocity = 0, target = 0
-  function reset() {
-    value = velocity = target = 0
+  function reset(from = 0) {
+    value = from
+    velocity = target = 0
   }
   function update(input, seconds) {
     const dt = Math.min(0.05, Math.max(0, seconds))
@@ -14,7 +15,7 @@ export function visualSwing() {
     const decay = Math.exp(-frequency * dt)
     value = target + (offset + impulse * dt) * decay
     velocity = (velocity - frequency * impulse * dt) * decay
-    if (value < 0 || (!target && value < 0.001)) {
+    if (!target && Math.abs(value) < 0.001) {
       value = 0
       velocity = 0
     }

@@ -1,9 +1,14 @@
 import React from 'react'
+import { visualSwing } from './visualSwing.js'
+import { finishPose } from './followThrough.js'
+import { classicPower } from './classic.js'
 import { uuid, lobbyLink } from './lobbyLink'
 import { createRoot } from 'react-dom/client'
 import { phoneSensor, phonePower } from './motion'
 import {
   backswingAngle,
+  maxBackswingDegrees,
+  fullPuttDegrees,
   chargePower,
   meterPower,
   safePower,
@@ -12,7 +17,7 @@ import {
 } from './swing'
 import qrcode from 'qrcode-generator'
 import { holes, lie, clamp, par, holeWind, pinDistance, placePin } from './holes'
-import { clubs, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
+import { clubs, chip, usesPuttStroke, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
 import { rewardSound, unlock, swingSound, practiceSound, finishSound, muted, toggleSound } from './audio'
@@ -25,6 +30,8 @@ import { controllerLink } from './controllerLink'
 import { MotionDebugger } from './motionDebugger'
 const phonePoseTimeout = 240
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
+let classic = new URLSearchParams(location.search).has('classic') || localStorage.waltersSwing === 'classic'
+const charge = ms => classic ? Math.min(1, chargePower(ms, ci, true)) : chargePower(ms, ci, training)
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
   room = params.get('remote') || uuid()
@@ -44,10 +51,12 @@ const resultName = (n, par) =>
         2: 'Double bogey',
         3: 'Triple bogey',
       }[n - par] || n + ' strokes'
+const clubMotion = visualSwing()
 let swingAt = -5000,
   swingPower = 0,
   releasedFrom = null,
   liveBackswing = 0,
+  finishTracker = null,
   phoneBackswing = 0,
   phonePoseAt = -Infinity,
   hi = 0,
@@ -109,6 +118,7 @@ function takeTurn(index) {
   turn++
   ;({ x, z, n, scores, done, ci, angle } = players[index])
   phonePoseAt = -Infinity
+  clubMotion.reset()
   liveBackswing = lastLive = 0
   swingAt = -5000
   token = ''
@@ -142,6 +152,7 @@ function update() {
       busy: !!flight || !!panel || !myTurn(),
       hole: hi + 1,
       cap: cap(),
+      classic,
       guidePower: sweetSpot(),
       carry: preview?.power === sweetSpot() ? preview.carry : undefined,
       manual: manualPower !== null,
@@ -168,6 +179,7 @@ function refreshGuide() {
   preview = shotGuide(h, x, z, angle, ci, sweetSpot())
 }
 function select(power = null) {
+  finishTracker = null
   manualPower = power
   level = 0
   mark = null
@@ -363,14 +375,26 @@ function strike(p, practice, motion = null, resolved = null) {
   const fromPhone = !!motion
   const feedback = power > safePower ? missText(miss) : ''
   level = power
-  // Rehearsals play a full swing once the detector has measured power.
   swingAt = performance.now()
-  releasedFrom = !practice && fromPhone && swingAt - phonePoseAt <= phonePoseTimeout ? liveBackswing : null
+  releasedFrom = null
+  if (fromPhone && classic) releasedFrom = practice && liveBackswing < 0.02 ? null : liveBackswing
+  else if (fromPhone && !practice && swingAt - phonePoseAt <= phonePoseTimeout) releasedFrom = liveBackswing
+  if (classic && !fromPhone) releasedFrom = backswingAngle(power * (isPutt(ci) ? fullPuttDegrees : maxBackswingDegrees), isPutt(ci))
   phonePoseAt = -Infinity
+  clubMotion.reset()
   liveBackswing = 0
   swingPower = Math.min(1, level)
   const windup = releasedFrom === null ? contactMs : phoneContactMs
+  finishTracker = classic && fromPhone ? finishPose(swingAt + windup, isPutt(ci), swingPower) : null
   if (practice) {
+    if (classic) {
+      mark = level
+      const readout = Math.round(100 * level) + '%' + (feedback ? ' · ' + feedback : '')
+      msg('Practice · ' + readout, 2200)
+      if (fromPhone) send({ rehearsal: readout })
+      practiceSound(ci, level, windup)
+      return
+    }
     const trial = predictShot(h, x, z, angle + miss, ci, level)
     const length = Math.hypot(trial.end.x - x, trial.end.z - z)
     mark = level
@@ -385,7 +409,7 @@ function strike(p, practice, motion = null, resolved = null) {
   flight = simulate(h, x, z, angle + miss, ci, level, true, wind)
   flight.phone = resolved?.phone ?? fromPhone
   if (!resolved) recordInput(players[active], hi, flight.phone)
-  flight.perfect = Math.abs(power - sweetSpot()) <= sweetWidth() && Math.abs(miss) < 0.5
+  flight.perfect = !classic && Math.abs(power - sweetSpot()) <= sweetWidth() && Math.abs(miss) < 0.5
   flight.surface = surface()
   directShot(flight, h, reducedMotion.matches)
   flight.miss = miss
@@ -470,6 +494,7 @@ function begin(pr) {
   if (!ready || done || panel || flight || held || armed) return
   phonePoseAt = -Infinity
   if (!pr) scout = false
+  finishTracker = null
   held = performance.now()
   training = pr
   until = 0
@@ -484,7 +509,7 @@ function end(cancel = false) {
     msg('Hold to build power, then release', 2250)
     return
   }
-  if (!cancel) strike(chargePower(elapsed, ci, training), training)
+  if (!cancel) strike(charge(elapsed), training)
   else level = mark ?? 0
 }
 let token = '',
@@ -570,6 +595,7 @@ function onLink(link) {
     armed = false
     token = ''
     speed = lastLive = 0
+    finishTracker?.release(performance.now())
     phonePoseAt = -Infinity
     if (phone) {
       release()
@@ -593,7 +619,11 @@ function receive(link, o, now) {
       }
       if (o.ci !== remoteState.ci || o.n < remoteState.n) result = ''
       if (o.busy || o.done || o.waiting || o.turn !== remoteState.turn) pickingClub = false
-      controller.setPutting(isPutt(o.ci))
+      if (!!o.classic !== !!remoteState.classic) {
+        pickingClub = false
+        result = ''
+      }
+      controller.setClub(o.ci, !!o.classic)
       if (!o.scorecard) viewingScores = false
       remoteState = o
     }
@@ -610,6 +640,10 @@ function receive(link, o, now) {
   }
   if (link !== seat() || draft || !myTurn() || (multi() && o.turn !== turn)) return
   if (multi() && o.action === 'reset') return
+  if (o.address || Number.isFinite(o.followThrough)) {
+    if (o.address) finishTracker?.release(now)
+    return
+  }
   if (o.cancel) {
     armed = false
     token = ''
@@ -626,21 +660,38 @@ function receive(link, o, now) {
   }
   if (done || flight || held || panel || !ready) return
   if (o.retry || o.missed) msg(o.retry ? 'Return too far off line' : String(o.missed).slice(0, 40))
+  // Keep a spurious pose packet from cutting a confirmed rehearsal short.
+  // Pressing the pad still takes priority over any practice animation.
+  if (classic && finishTracker && o.backswing != null &&
+      now - swingAt < (releasedFrom === null ? contactMs : phoneContactMs) + 180) return
+  if (classic && (o.arm || o.backswing > 0)) {
+    // Retire the old animation before a short rehearsal can uncover it.
+    if (finishTracker) clubMotion.reset(finishTracker.sample(now) ?? 0)
+    finishTracker = null
+    swingAt = -5000
+    if (notice.startsWith('Practice')) until = 0
+  }
   if (o.arm) {
     armed = true
     token = o.arm
+    if (classic) {
+      phoneBackswing = level = 0
+      mark = null
+      releasedFrom = null
+    }
     phonePoseAt = -Infinity
     until = 0
     scout = false
   }
-  if (armed && Number.isFinite(o.backswing)) {
-    phoneBackswing = backswingAngle(o.backswing, isPutt(ci))
+  if ((armed || classic) && Number.isFinite(o.backswing)) {
+    const pose = classic && ci === chip ? o.backswing * maxBackswingDegrees / fullPuttDegrees : o.backswing
+    phoneBackswing = backswingAngle(pose, isPutt(ci))
     phonePoseAt = phoneBackswing ? now : -Infinity
   }
   // Older phones may still report power using their saved calibration.
   if (!Number.isFinite(o.peak)) return
-  if (Number.isFinite(o.puttArc) && !isPutt(ci)) return
-  const strength = phonePower(o, ci)
+  if (Number.isFinite(o.puttArc) && !usesPuttStroke(ci, classic)) return
+  const strength = classic ? classicPower(o, ci) : phonePower(o, ci)
   if (!armed && o.practice !== undefined) strike(strength, true, o)
   if (armed && token === o.token && o.hit !== undefined) {
     armed = false
@@ -671,6 +722,8 @@ async function enable() {
           at: performance.now(),
           label: motionLabel,
           timestamp: e.timeStamp,
+          ci: remoteState.ci, classic: remoteState.classic, busy: remoteState.busy,
+          hole: remoteState.hole, shot: remoteState.n, pad: status,
           acceleration: e.acceleration
             ? { x: e.acceleration.x, y: e.acceleration.y, z: e.acceleration.z }
             : null,
@@ -684,6 +737,7 @@ async function enable() {
           stance: controller.stance(),
         })
       }
+      if (remoteState.classic && (remoteState.busy || remoteState.done)) return
       err = controller.sample(e, e.timeStamp || performance.now()) ? '' : 'Motion travel unavailable · Check motion access'
     })
   } catch {
@@ -831,9 +885,7 @@ function Phone() {
               : 'Keep holding'
             : stance === 'swing'
               ? 'Practice'
-              : isPutt(s.ci)
-                ? 'Ready · Hold to putt'
-                : 'Ready · Hold to shoot'
+              : (stance === 'return' ? '' : 'Ready · ') + (isPutt(s.ci) ? 'Hold to putt' : 'Hold to shoot')
   return (
     <section className="remote">
       <header className="controllerHeader">
@@ -865,7 +917,9 @@ function Phone() {
           (enabled
             ? isPutt(s.ci)
               ? 'Start screen up. Hold the pad and sweep back and through smoothly. A longer backswing rolls farther.'
-              : 'Start screen up. Swing back naturally and hold the pad through impact.'
+              : usesPuttStroke(s.ci, s.classic)
+                ? 'Chip like a putt. Sweep back and through gently. A longer backswing sends the ball farther.'
+                : 'Start screen up. Swing back naturally and hold the pad through impact.'
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
@@ -904,14 +958,18 @@ function Phone() {
             onPointerDown={(e) => {
               if (status) return
               e.currentTarget.setPointerCapture(e.pointerId)
+              if (s.classic) result = ''
               status = 'Armed'
+              if (motionRecording) motionDebugger.event({ at: performance.now(), action: 'press' })
               controller.press()
             }}
             onPointerUp={() => {
+              if (motionRecording) motionDebugger.event({ at: performance.now(), action: 'lift' })
               controller.lift()
               status = ''
             }}
             onPointerCancel={() => {
+              if (motionRecording) motionDebugger.event({ at: performance.now(), action: 'cancel' })
               if (status === 'Armed') {
                 result = 'Touch interrupted · Try again'
                 send({ missed: 'Touch interrupted' })
@@ -1701,6 +1759,16 @@ function Menu() {
               Hole {hi + 1} of 9　 •　 Par {par}　 •　 {score(relative())}
             </p>
             <Card />
+            <button aria-pressed={classic} onClick={() => {
+              classic = !classic
+              const url = new URL(location.href)
+              url.searchParams.delete('classic')
+              history.replaceState(history.state, '', url)
+              localStorage.waltersSwing = classic ? 'classic' : 'standard'
+              select()
+              update()
+              draw()
+            }}>Classic Swing · {classic ? 'On' : 'Off'}</button>
             <details className="locker">
               <summary>Hats &amp; personal records</summary>
               <Records />
@@ -1727,11 +1795,11 @@ function Menu() {
               {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
             </p>
             <div className="instructions">
-              <b>Hold Space to build power. Release to swing.</b> Hold P to practice. Release in gold for
+              {classic ? <>Keep the phone level. Make one smooth sweep back and through. Swing faster for more power. Practice freely or hold the pad to shoot. The dotted line shows calm-air flight or the first few feet of a putt. Hold P to practice or Space to shoot, then release.</> : <><b>Hold Space to build power. Release to swing.</b> Hold P to practice. Release in gold for
               perfect contact.
               {isPutt(ci)
                 ? ' The meter shows level-ground yards. The red pointer accounts for slope. The dots show only the start of your putt.'
-                : ' The meter speeds up as it fills. The dots and pointer assume calm air, so adjust for wind. A red meter means you risk a miss left or right.'}
+                : ' The meter speeds up as it fills. The dots and pointer assume calm air, so adjust for wind. A red meter means you risk a miss left or right.'}</>}
             </div>
             <div className="instructions">
               Scroll for distance · R for auto · ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
@@ -1975,6 +2043,8 @@ function TV() {
 
   const { linked, current, connectedAt } = seat()
   const onGreen = surface() === 'Green'
+  // Power is measured at contact. Keep the last rehearsal on screen while
+  // the club moves, even if the next gesture is abandoned.
   const meter = held || flight ? level : (mark ?? 0)
   const over = meter > safePower
   const t = performance.now(),
@@ -2106,7 +2176,7 @@ function TV() {
         <div className="clubWrap">
           {!flight && preview?.landing && <FlightProfile guide={preview} rangeYd={cap()} />}
           <div className="lie">
-            {surface() === 'Tee' ? 'Tee box' : surface()}
+            {classic && 'Classic · '}{surface() === 'Tee' ? 'Tee box' : surface()}
             {surface() === 'Rough' && ' −' + roughLoss(ci) + '%'}
           </div>
           <div className="club">
@@ -2150,7 +2220,7 @@ function TV() {
           </div>
         </div>
         <div className="power">
-          {mark !== null && !flight && !held && <div className="rehearsal">Practice　{percent(mark)}%</div>}
+          {mark !== null && !flight && !held && <div className="rehearsal">Practice　{classic ? Math.round(mark * 100) : percent(mark)}%</div>}
           <div className="aim">
             <button disabled={!myTurn()} aria-label="Aim left" onClick={() => change(-1)}>
               ‹
@@ -2162,15 +2232,15 @@ function TV() {
           </div>
           <div className="meter">
             <div className="track">
-              <div className={over ? 'fill over' : 'fill'} style={{ width: meterPower(meter) * 100 + '%' }} />
+              <div className={over ? 'fill over' : 'fill'} style={{ width: meterPower(meter) * 100 + '%', transition: classic && !held ? 'width 140ms ease-out' : undefined }} />
               <div className="ticks" />
-              <i
+              {!classic && <i
                 className="sweet"
                 style={{
                   left: Math.max(0, sweetSpot() - sweetWidth()) * 100 + '%',
                   right: Math.max(0, 1 - sweetSpot() - sweetWidth()) * 100 + '%',
                 }}
-              />
+              />}
               {target <= 1 && <i className="target" style={{ left: target * 100 + '%' }} />}
               {mark !== null && <i className="peak" style={{ left: meterPower(mark) * 100 + '%' }} />}
             </div>
@@ -2178,7 +2248,7 @@ function TV() {
           <div className="scale">
             {[0, 25, 50, 75, 100].map((p) => (
               <span key={p} style={{ left: p + '%' }}>
-                {isPutt(ci) ? yd(puttYards(p / 100)) : p + '%'}
+                {isPutt(ci) ? yd(puttYards(p / 100)) : classic ? yd(cap() * p / 100) : p + '%'}
               </span>
             ))}
           </div>
@@ -2231,11 +2301,14 @@ async function init() {
     const render = await course(document.getElementById('course'))
     let previousFrame = performance.now()
     function tick(t) {
-      if (held) level = chargePower(t - held, ci, training)
+      if (held) level = charge(t - held)
       const phonePose =
         t - phonePoseAt <= phonePoseTimeout && !panel && !done && !flight && !held ? phoneBackswing : 0
       const frameMs = Math.max(0, t - previousFrame)
-      if (armed) liveBackswing += (phonePose - liveBackswing) * (1 - Math.exp(-frameMs / 32))
+      if (classic && held) liveBackswing = backswingAngle(level * (isPutt(ci) ? fullPuttDegrees : maxBackswingDegrees), isPutt(ci))
+      else if (classic) {
+        liveBackswing = clubMotion.update(phonePose, frameMs / 1000)
+      } else if (armed) liveBackswing += (phonePose - liveBackswing) * (1 - Math.exp(-frameMs / 32))
       else liveBackswing = 0
       previousFrame = t
       if (flight) {
@@ -2282,6 +2355,7 @@ async function init() {
           swingAt,
           power: swingPower,
           liveBackswing: liveBackswing || null,
+          finishAngle: finishTracker?.sample(t),
           releasedFrom,
           // Practice is a rehearsal from the back-left stance; only a live
           // shot hold/arm brings the golfer forward to address.

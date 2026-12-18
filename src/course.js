@@ -223,7 +223,7 @@ export async function course(el) {
       follow = f && !putt ? T.MathUtils.smoothstep(u, 0.018, 0.25) : 0
     player(
       t,
-      s.liveBackswing ?? swingAngle(age, s.power, putt, s.releasedFrom),
+      s.liveBackswing ?? s.finishAngle ?? swingAngle(age, s.power, putt, s.releasedFrom),
       !done && follow < 0.89,
       ci,
       liftAtTee,

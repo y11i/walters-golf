@@ -22,3 +22,15 @@ test('tiny sensor changes do not move a held club', () => {
   preview.reset()
   assert.equal(preview.update(0, 1 / 60), 0)
 })
+
+test('Pressing during the finish eases across address into a new swing', () => {
+  const club = visualSwing()
+  club.reset(-1.4)
+  let last = -1.4
+  for (let i = 0; i < 45; i++) {
+    const angle = club.update(0.5, 1 / 60)
+    assert.ok(angle >= last && angle - last < 0.24)
+    last = angle
+  }
+  assert.ok(last > 0.49)
+})
