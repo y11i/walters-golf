@@ -1,3 +1,4 @@
+import { Euler, Vector3 } from 'three'
 import { isPutt } from './clubs.js'
 import { returnArc } from './returnArc.js'
 import { fullPuttDegrees, maxBackswingDegrees, maxPower } from './swing.js'
@@ -54,8 +55,16 @@ const median = (a, b, c) => a + b + c - Math.max(a, b, c) - Math.min(a, b, c)
 // Keep the packet scale stable for the paired display and older saved clients.
 export function phoneSensor(send) {
   const detector = sensor(send, controllerCurve)
+  const frame = new Euler(0, 0, 0, 'ZXY')
+  const acceleration = new Vector3()
   return {
     ...detector,
+    // Rotate linear acceleration into a common frame. Angles never supply power.
+    orient({ alpha, beta, gamma }) {
+      if (![alpha, beta, gamma].every(Number.isFinite)) return
+      const rad = Math.PI / 180
+      frame.set(beta * rad, gamma * rad, alpha * rad, 'ZXY')
+    },
     get pose() { return detector.pose },
     sample(event, t) {
       const a = event.acceleration
@@ -63,7 +72,8 @@ export function phoneSensor(send) {
         detector.sample([NaN, 0, 0], t, true, null)
         return false
       }
-      detector.sample([0, 0, 0], t, true, null, [a.x, a.y])
+      acceleration.set(a.x, a.y, Number.isFinite(a.z) ? a.z : 0).applyEuler(frame)
+      detector.sample([0, 0, 0], t, true, null, acceleration.toArray())
       return true
     },
   }
@@ -143,32 +153,34 @@ export function sensor(send, curve) {
       dot(previousForward.axis, back.turn) > 0.82 * arc
     return arc >= 4 && back.moving >= 0.076 && !wrongWay
   }
-  // For level strokes, integrate gravity-free acceleration along the initial
-  // takeaway. Braking at the top slows velocity before it reverses sign.
+  // Integrate the full vector. Distance from address sets the pose and
+  // direction of travel, while actual 3D speed sets the return effort.
   function glideRate(accel, dt, t) {
     if (!accel || !accel.every(Number.isFinite)) {
       glide = null
       return 0
     }
-    const magnitude = norm(accel)
+    const strength = norm(accel)
     if (!glide) {
-      if (magnitude < 0.28) return 0
-      glide = { axis: unit(accel), velocity: 0, rest: 0, start: t, active: false }
+      if (strength < (putting ? 0.28 : 0.2)) return 0
+      glide = { speed: accel.map(() => 0), position: accel.map(() => 0),
+        velocity: 0, rest: 0, start: t, active: false }
     }
     const g = glide
-    const along = dot(accel, g.axis)
-    g.rest = Math.abs(along) < 0.14 ? g.rest + dt : 0
-    if (g.rest > 0.12) {
-      g.velocity = 0
-      if (!g.active) glide = null
-      return 0
-    }
-    g.velocity += along * dt
-    if (!g.active && t - g.start > 250) {
+    const before = norm(g.position)
+    g.rest = strength < 0.16 ? g.rest + dt : 0
+    for (let i = 0; i < accel.length; i++) g.speed[i] += accel[i] * dt
+    // Low acceleration alone can mean steady travel. Zero only small
+    // residual velocity at a pause, or a prolonged sensor plateau.
+    if (g.rest > 0.12 && (norm(g.speed) < (putting ? 0.07 : 0.16) || g.rest > 0.48))
+      g.speed.fill(0)
+    g.velocity = norm(g.speed)
+    for (let i = 0; i < accel.length; i++) g.position[i] += g.speed[i] * dt
+    if (!g.active && t - g.start > 300) {
       glide = null
       return 0
     }
-    return g.velocity * (putting ? fullPuttDegrees : degreesPerMetre)
+    return (norm(g.position) - before) / dt * (putting ? fullPuttDegrees : degreesPerMetre)
   }
   function sample(raw, t, hasGyro = true, up = null, acceleration = null) {
     if (!back && facingUp === null && up !== null) quiet = 0
@@ -184,7 +196,8 @@ export function sensor(send, curve) {
     track(raw, t, previousUp, acceleration)
     const arc = back ? norm(back.turn) : 0
     const remaining = arc - (stroke?.distance ?? 0)
-    const shown = putting ? remaining : remaining * maxBackswingDegrees / fullArc(glide?.active)
+    // Let the club lift visibly on shorter takeaways without boosting shot power.
+    const shown = putting ? remaining : remaining * maxBackswingDegrees / (glide?.active ? degreesPerMetre * 0.9 : 100)
     const pose = back && isBackswing(arc, t)
       ? Math.round(Math.min(maxBackswingDegrees, Math.max(1, shown)))
       : 0
@@ -214,7 +227,7 @@ export function sensor(send, curve) {
     if (gyro && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
       if (glide?.active && !accel) return reset()
       const rate = glideRate(accel, dt, t)
-      if (glide && !glide.active && rate > Math.max(putting ? 4 : 22, speed * 1.4)) {
+      if (glide && !glide.active && rate > Math.max(putting ? 4 : 15, speed * 1.4)) {
         // Choose one input before the preview starts and keep it through contact.
         glide.active = true
         back = null
@@ -242,7 +255,7 @@ export function sensor(send, curve) {
       // Allow small hand movements while settling. Once ready, pick up
       // a slower takeaway without requiring another pause.
       const ready = quiet >= dwell()
-      const threshold = putting ? (ready ? 2.5 : 10) : (ready ? 22 : 34)
+      const threshold = putting ? (ready ? 2.5 : 10) : (ready ? (glide?.active ? 15 : 22) : 34)
       if (speed < threshold) {
         // Match tilt to the middle sample of the three-reading speed filter.
         // The newest reading may already be part of the takeaway.
@@ -271,9 +284,9 @@ export function sensor(send, curve) {
         reset()
         return
       }
-      const still = putting ? 1.5 : 14
+      const still = putting ? 1.5 : glide?.active ? 9 : 14
       back.rest = speed < still ? back.rest + dt : 0
-      if (back.rest > (putting ? 1.25 : 0.85)) {
+      if (back.rest > (putting ? 1.25 : glide?.active ? 1.15 : 0.85)) {
         if (!putting && lastPose) send({ missed: 'Paused too long at the top' })
         reset()
         if (facingUp === null) quiet = 0.1
@@ -283,7 +296,7 @@ export function sensor(send, curve) {
       // A thumb tap or waggle often points forward before the real backswing.
       // If it was too small or brief, treat the reversal as the start of the backswing.
       const minReturn = back.checked && arc >= 30 ? 0.38 : 0.48
-      if (!arc || speed < (putting ? 2 : 24) || dot(back.turn, vec) > -minReturn * arc * speed) {
+      if (!arc || speed < (putting ? 2 : glide?.active ? 16 : 24) || dot(back.turn, vec) > -minReturn * arc * speed) {
         if (speed >= still) {
           back.turn = back.turn.map((x, i) => x + vec[i] * dt)
           back.travel += speed * dt
@@ -332,7 +345,8 @@ export function sensor(send, curve) {
       }
       return
     }
-    const v = along > 0 && along > Math.min(0.47, f.minReturn) * speed ? (gyro ? along : speed) : 0
+    const forwardSpeed = glide?.active ? glide.velocity * degreesPerMetre : gyro ? along : speed
+    const v = along > 0 && along > Math.min(0.47, f.minReturn) * speed ? forwardSpeed : 0
     // Integrate only to the estimated return to address. Subtract the
     // roll expected from retracing the backswing, including a tilted grip.
     if (!f.crossed) {
@@ -343,17 +357,18 @@ export function sensor(send, curve) {
       f.crossed = along * dt >= remaining
     }
     f.distance += along * dt
-    if (v > 24) f.moving += dt
+    const returnThreshold = glide?.active ? 16 : 24
+    if (v > returnThreshold) f.moving += dt
     f.samples.push({ t, v, dt })
     while (f.samples[0].t <= t - 100) f.samples.shift()
     const avg = f.samples.reduce((s, a) => s + a.v * Math.min(a.dt, (a.t - t + 100) / 1000), 0) / 0.1
     f.peak = Math.max(f.peak, avg)
     if (avg >= f.peak * 0.87) f.fall = t
-    const returned = f.moving >= 0.065 && f.distance >= f.required && f.peak >= 34
+    const returned = f.moving >= 0.065 && f.distance >= f.required && f.peak >= (glide?.active ? 24 : 34)
     if (!returned) {
       // A little recoil at the top can reverse twice. Resume tracking the
       // original arc without disarming or requiring a second quiet period.
-      if (along < -24 || t - f.start > 390 || (!v && t - f.fall > 65)) {
+      if (along < -24 || t - f.start > (glide?.active ? 680 : 390) || (!v && t - f.fall > 65)) {
         back.turn = back.turn.map((x, i) => x + f.dir[i] * f.distance)
         stroke = null
       }
@@ -362,7 +377,10 @@ export function sensor(send, curve) {
     // Once the phone passes address, capture the shot before the finish
     // can rotate away from the original axis or the player lifts a thumb.
     if (f.crossed && f.moving >= 0.1) return finish(t)
-    if (t - f.start < 700 && t - f.fall < 48 && along >= -20 && !(v < 24 && t - f.start >= 78)) return
+    // Allow a slightly different path back through the ball. A weak
+    // reversal at the top still needs sustained travel before it can count.
+    if (glide?.active && f.moving >= 0.1 && f.distance >= norm(back.turn) * 0.8) return finish(t)
+    if (t - f.start < 700 && t - f.fall < 48 && along >= -20 && !(v < returnThreshold && t - f.start >= 78)) return
     finish(t)
   }
   function completeArc(t) {

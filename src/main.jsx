@@ -403,7 +403,7 @@ function settle() {
     if (reaction.reward) rewardSound()
     recommend()
     if (!f.penalty && hi === 5 && d() > range(1, surface()) + 3 && d() < 352)
-      reaction.detail = 'Lay up before the pond'
+      reaction.detail = 'Stay left or carry the lake'
   }
   if (multi()) {
     players[active] = snapshot()
@@ -567,13 +567,18 @@ ensureLinks(1)
 async function enable() {
   try {
     if (!window.DeviceMotionEvent) throw Error()
-    if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') throw Error()
+    const [motion, orientation] = await Promise.allSettled([
+      DeviceMotionEvent.requestPermission?.() ?? 'granted',
+      window.DeviceOrientationEvent?.requestPermission?.() ?? 'granted',
+    ])
+    if (motion.value !== 'granted') throw Error()
+    if (orientation.value === 'granted') addEventListener('deviceorientation', controller.orient)
     enabled = true
     seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
       if (document.hidden || viewingScores || pickingClub || remoteState.waiting || !seat().linked) return
-      err = controller.sample(e, performance.now()) ? '' : 'Motion travel unavailable · Check motion access'
+      err = controller.sample(e, e.timeStamp || performance.now()) ? '' : 'Motion travel unavailable · Check motion access'
     })
   } catch {
     err = 'Open in Safari over HTTPS and allow motion access.'
@@ -708,8 +713,8 @@ function Phone() {
         {err ||
           (enabled
             ? isPutt(s.ci)
-              ? 'Screen up. Hold the pad and sweep back and through smoothly. A longer backswing rolls farther.'
-              : 'Screen up. Sweep back and through. Hold the pad through impact.'
+              ? 'Start screen up. Hold the pad and sweep back and through smoothly. A longer backswing rolls farther.'
+              : 'Start screen up. Swing back naturally and hold the pad through impact.'
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}

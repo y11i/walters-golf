@@ -1,5 +1,6 @@
 import React from 'react'
-import { lie, center } from './holes'
+import { forest } from './forest.js'
+import { lie, center, boundary, rightLane } from './holes'
 const maps = new WeakMap()
 function paint(h) {
   if (maps.has(h)) return maps.get(h)
@@ -14,7 +15,7 @@ function paint(h) {
     Tee: [181, 231, 77],
     Green: [197, 244, 95],
     Fringe: [104, 176, 50],
-    Out: [131, 92, 77],
+    Out: [34, 112, 59],
     Rough: [49, 142, 71],
     Water: [46, 185, 244],
     Fairway: [133, 207, 68],
@@ -24,11 +25,12 @@ function paint(h) {
     for (let i = 0; i < w; i++) {
       const x = (i / w - 0.5) * sx,
         z = (j / d) * sz - 39,
-        edge = Math.hypot(x - center(h, z), Math.max(0, -z, z - h.length) * 1.32)
+        edge = Math.min(Math.hypot(x - center(h, z), Math.max(0, -z, z - h.length) * 1.32),
+          h.elbow ? Math.hypot(Math.max(0, x - rightLane(z), -x), Math.max(0, -z, z - 344)) : Infinity)
       const border = (h.par === 3 ? 44 : 52) + 3 * Math.sin(z * 0.118) + 2 * Math.cos(x * 0.25 + z * 0.06)
-      if ((edge > border && !(h.elbow && z > 219 && z < 385 && x > -46 && x < 43)) || z < -32 || z > h.length + 26) continue
+      if (edge > border || z < -32 || z > h.length + 26) continue
       const surface = lie(h, x, z),
-        col = palette[surface] || palette.Rough
+        col = Math.abs(boundary(h, x, z)) < 1 ? [248, 250, 230] : palette[surface] || palette.Rough
       const factor =
         edge > border - 1.8
           ? 0.72
@@ -41,6 +43,21 @@ function paint(h) {
     }
   c.putImageData(image, 0, 0)
   const point = (x, z) => [w * (x / sx + 0.5), (d * (z + 39)) / sz]
+  // Show the same tree clusters players must carry from the sixth tee.
+  if (h.elbow) {
+    for (const { x, z, k } of forest(h).trees) {
+      if (boundary(h, x, z) > -4) continue
+      const [a, b] = point(x, z)
+      c.fillStyle = '#124937'
+      c.beginPath()
+      c.arc(a, b, k * 0.55, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = '#40844a'
+      c.beginPath()
+      c.arc(a - 1, b - 1, k * 0.38, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
   for (let j = 0; j < 33; j++) {
     const z = (j / 33) * h.length,
       x = center(h, z) + (j % 2 ? 1 : -1) * ((h.par === 3 ? 31 : 39) + 7 * Math.sin(j * 7))

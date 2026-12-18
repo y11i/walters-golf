@@ -11,8 +11,8 @@ export function forest(h) {
     rnd = random(h.length * 13),
     trees = [],
     bins = new Map()
-  function pine(x, z, size) {
-    if (h.elbow && z > 210 && z < 391 && x > -46 && x < 46) return
+  function pine(x, z, size, cluster = false) {
+    if (!cluster && h.elbow && z > 0 && z < 410 && x > -45 && x < 79) return
     const y = height(h, x, z),
       k = size * (0.73 + rnd() * 0.47)
     if (y < 0.8 || (Math.abs(x - hx) < 20 && Math.abs(z - hz) < 34)) return
@@ -38,6 +38,16 @@ export function forest(h) {
   }
   for (const k of [-1, 1])
     for (let i = 0; i < 6; i++) pine(k * (14 + rnd() * 10), h.length - 15 - rnd() * 28, 7 + rnd() * 8)
+  if (h.elbow) {
+    // Low clusters beneath the carry, taller trees beyond the right lane.
+    for (const [cx, cz, size] of [[5, 323, 8], [24, 353, 10], [65, 332, 9], [49, 309, 6],
+      [13, 366, 7], [54, 374, 11], [84, 265, 14], [85, 166, 12], [83, 97, 13]]) {
+      for (let j = 0; j < 12; j++) {
+        const x = cx + rnd() * 16 - 8, z = cz + rnd() * 32 - 16
+        pine(x, z, size * (0.65 + 0.4 * rnd()), true)
+      }
+    }
+  }
   function collision(p) {
     const local = bins.get(key(cell(p.x), cell(p.z)))
     if (!local) return null

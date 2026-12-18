@@ -112,22 +112,25 @@ export const holes = [
     par: 5,
     length: 559,
     rise: 12,
-    elbow: [-66, 282],
-    width: 14,
+    elbow: [-62, 282],
+    width: 19,
     wind: [6, 195],
-    green: [14, 12],
+    green: [17, 11],
     contour: [1.5, 1.3, 0.65, -1.4, 1.45],
     lakes: [
-      [-4, 49, 54, 26, -0.25],
-      [53, 164, 35, 56],
+      [-6, 169, 34, 132, 0.064],
+      [10, 213, 27, 58, -0.15],
+      [-3, 72, 19, 39],
     ],
     sand: [
-      [-79, 281, 6, 20],
-      [-41, 199, 8, 17, 0.35],
-      [14, 6, 6, 9],
+      [-82, 248, 6, 15, 0.12],
+      [-67, 91, 7, 13, -0.25],
+      [-29, 6, 9, 5, -0.4],
+      [5, 20, 9, 4, -0.2],
+      [69, 234, 5, 13],
     ],
-    lodge: [49, 23],
-    hint: 'Play left for the dogleg right, or carry the white OB line to the narrow shelf. Lay up before the inlet.',
+    lodge: [49, -24],
+    hint: 'Drive left for room to lay up, or carry the trees to the narrow right fairway. Both routes curl around the lake.',
   },
   {
     name: 'Lodge Lane',
@@ -221,11 +224,8 @@ function ellipse(x, z, [cx, cz, w, d, a = 0]) {
 export function center(h, z) {
   if (h.elbow) {
     const [x, corner] = h.elbow
-    // A straight drive to the elbow, then a steep diagonal to the lower fairway.
-    if (z >= corner) return x * clamp((h.length - z) / (h.length - corner), 0, 1)
-    const exit = Math.sign(x) * 12
-    if (z > 207) return exit + (x - exit) * (z - 207) / (corner - 207)
-    return exit * clamp(z / 207, 0, 1)
+    if (z >= corner) return x * (1 - smooth((z - corner) / (h.length - corner)))
+    return x * (1 - Math.exp(-((Math.max(0, z) / 71) ** 1.45)))
   }
   if (!h.bend) return 0
   const t = Math.PI * clamp(z / h.length, 0, 1)
@@ -251,14 +251,19 @@ export function greenEdge(h, x, z) {
 // Negative inside the staked cut. Only ground contact costs a stroke.
 export function boundary(h, x, z) {
   if (!h.elbow) return 100
-  const carry = Math.max(283 - z, z - 380, -40 - x, x - 42)
-  const right = Math.max(226 - z, z - 310, -5 - x, x - 42)
-  return Math.min(carry, right)
+  // A wooded ridge guards the carry to the right landing shelf.
+  return ellipse(x, z, [36, 335, 58, 53, 0.22]) + 1.6 * Math.sin(x * 0.16 + z * 0.09)
+}
+export function rightLane(z) {
+  return 54 * smooth(z / 95) + 5 * Math.sin(z / 31)
 }
 export function fairway(h, x, z) {
   const half = (h.width ?? 12) + 2.5 * Math.sin(z * 0.055) + 2 * Math.sin(z * 0.025 + 1.8)
   const main = Math.max(Math.abs(x - center(h, z)) - half, -z - 5, z - h.length + 26)
-  return h.elbow ? Math.min(main, ellipse(x, z, [-16, 252, 9, 33])) : main
+  if (!h.elbow) return main
+  const right = Math.max(Math.abs(x - rightLane(z)) - 14 - 3 * Math.cos(z / 21), -z, z - 257)
+  return Math.min(Math.max(main, z - 450), right, ellipse(x, z, [58, 248, 17, 33]),
+    ellipse(x, z, [-36, 436, 21, 32, 0.24]))
 }
 export function lie(h, x, z) {
   if (boundary(h, x, z) < 0 || Math.abs(x) > 95 || z < -48 || z > h.length + 33) return 'Out'
@@ -290,7 +295,8 @@ export function height(h, x, z) {
   const tee = Math.hypot(x, z - h.length),
     r = Math.hypot(x, z)
   const v = clamp((z - 20) / (h.length - 36), 0, 1)
-  const outer = smooth((Math.abs(x - center(h, z)) - 19) / 65)
+  const laneDistance = Math.abs(x - center(h, z))
+  const outer = smooth(((h.elbow && z < 300 ? Math.min(laneDistance, Math.abs(x - rightLane(z))) : laneDistance) - 19) / 65)
   let y =
     2.2 +
     h.rise * smooth(v) +

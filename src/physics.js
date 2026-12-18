@@ -1,6 +1,6 @@
 import { forest } from './forest.js'
 import { Vector3 } from 'three'
-import { height, lie, clamp, rad, center, pinDistance, pinBearing } from './holes.js'
+import { rightLane, height, lie, clamp, rad, center, pinDistance, pinBearing } from './holes.js'
 
 import { clubs, bag, range, isPutt, putter, puttYards } from './clubs.js'
 export { clubs, bag, range, isPutt }
@@ -15,8 +15,8 @@ export function caddie(h, x, z) {
   if (surface === 'Fringe') ci = d > 10 && d <= 18 ? 13 : putter
   // Leave a wedge in when a full recovery would finish in the water.
   const creek = h.name === 'Bear Creek' && surface === 'Rough' && d < 260
-  const pond = h.name === 'Glacier Run' && surface !== 'Tee' && d < 352
-  if ((creek || pond) && d > range(1, surface) + 3) {
+  const pond = h.elbow && surface !== 'Tee' && d < 352 && z > 160
+  if (pond || (creek && d > range(1, surface) + 3)) {
     const layup = choices.find((i) => range(i, surface) < d - 90)
     if (layup !== undefined) ci = layup
   }
@@ -25,7 +25,7 @@ export function caddie(h, x, z) {
   const bearing = pinBearing(h, x, z)
   const layupZ = z - range(ci, surface)
   const route = pond && layupZ > 60
-    ? Math.atan2(center(h, layupZ) - x, z - layupZ)
+    ? Math.atan2((x > 0 ? rightLane(layupZ) : center(h, layupZ)) - x, z - layupZ)
     : d > 285 ? Math.atan2(center(h, targetZ) - x, z - targetZ) : bearing
   return { ci, angle: Math.round((route - bearing) / rad) }
 }

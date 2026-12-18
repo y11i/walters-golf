@@ -39,7 +39,7 @@ void main(){
   col=mix(col,vec3(.52,.36,.17),1.-smoothstep(.04,.23,b));
   col=mix(col,vec3(1.,.871,.583)+grain+broad*.51-.095*smoothstep(-.8,0.,b),1.-smoothstep(-.16,.045,b));
   col=mix(vec3(.74,.633,.399)+grain,col,smoothstep(.35,1.35,l));
-  col=mix(col,vec3(.47,.32,.19)+broad+grain,1.-smoothstep(-.4,0.,ob));
+  col=mix(col,vec3(.16,.435,.18)+broad+grain,1.-smoothstep(-.4,0.,ob));
   col=mix(col,vec3(.99,.98,.90),1.-smoothstep(.23,.51,abs(ob)));
   col*=.75+light*.31;
   vec2 st=(q+vec2(130.,110.))/vec2(260.,lengthZ+175.);
@@ -188,6 +188,7 @@ export function landscape(scene, h) {
     const z = rnd() * (h.length + 100) - 72,
       x = (rnd() - 0.5) * 215
     if (
+      (h.elbow && fairway(h, x, z) < 6) ||
       (Math.abs(x - center(h, z)) < 28 && z > -24) ||
       height(h, x, z) < 0.5 ||
       (Math.abs(x - hx) < 18 && Math.abs(z - hz) < 19)

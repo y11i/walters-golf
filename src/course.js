@@ -9,7 +9,7 @@ import { alpineSky } from './sky'
 import { height, clamp, rad, holes } from './holes'
 import { sample, isPutt, cupRadius, cupDepth, ballRadius } from './physics'
 import { teeLift } from './clubs'
-import { contactMs, phoneContactMs, playbackTime } from './shotTime.js'
+import { contactMs, phoneContactMs, eventTime, playbackTime } from './shotTime.js'
 import { swingAngle } from './swing'
 const V = (...v) => new T.Vector3(...v)
 // Opening crane shots, in yards. Start beside and above the tee line,
@@ -131,6 +131,8 @@ export async function course(el) {
   scene.add(trail)
   const tmp = new T.Object3D()
   dots.frustumCulled = trail.frustumCulled = false
+  const lastEye = V(), lastFocus = V()
+  let returning = false, lastShot = null, chaseY
   let active,
     terrain,
     time,
@@ -179,9 +181,14 @@ export async function course(el) {
     const { h, x, z, angle, flight: f, done, ci, scout, preview } = s
     const dt = clamp((t - previous) / 1000, 0, 0.1)
     previous = t
-    scoutMix = clamp(scoutMix + dt * (scout ? 1.55 : -3.2), 0, 1)
+    scoutMix = clamp(scoutMix + dt * (scout ? 1.45 : -2.15), 0, 1)
     const fly = T.MathUtils.smoothstep(scoutMix, 0, 1)
-    if (h !== active) prepare(h)
+    const changedHole = h !== active
+    if (changedHole) prepare(h)
+    if (lastShot && !f) returning = true
+    if (f || changedHole || s.reduced || s.intro != null) returning = false
+    if (f !== lastShot) chaseY = undefined
+    lastShot = f
     const { pinX: px = 0, pinZ: pz = 0 } = h
     const D = Math.hypot(x - px, z - pz),
       tee = z === h.length && x === 0,
@@ -278,34 +285,33 @@ export async function course(el) {
       camera.position.lerp(next, follow)
       // The ball rises much faster than the chase camera moves away from the tee.
       // Track its height first so a high iron stays on screen through the cut.
-      const track = T.MathUtils.smoothstep(impact, 0, 88)
+      const track = T.MathUtils.smoothstep(elapsed - f.dur * 0.018, 0, 150)
       camera.position.y = Math.max(camera.position.y, p.y + track * up * 0.61)
       look.lerp(p.clone().addScaledVector(back, -3), track)
     }
-    // Cut to a low sideline lens for close calls. Keep both ball and cup in frame.
-    if (f?.drama && impact >= f.drama.start && impact >= 0) {
-      const hole = V(px, height(h, px, pz) + 0.05, pz)
-      const span = p.distanceTo(hole)
-      const range = Math.max(1.65, span * 2.1) * narrow
-      look.copy(hole).lerp(ball.position, 0.5)
-      camera.position
-        .copy(look)
-        .addScaledVector(back, 0.5 * range)
-        .addScaledVector(V(back.z, 0, -back.x), 0.88 * range)
-      camera.position.y = Math.max(
-        look.y + 0.22 * range,
-        height(h, camera.position.x, camera.position.z) + 0.26,
-      )
-      player.body.visible = false
-    }
-    // Rise over the rim on close finishes so the roll and bounce stay visible.
-    if (f?.sink && !s.reduced && impact >= 0) {
-      const near = 1 - T.MathUtils.smoothstep(Math.hypot(p.x - px, p.z - pz), 0.16, 0.85)
-      const focus = V(px, height(h, px, pz) - 0.05, pz)
-      const blend = near * T.MathUtils.smoothstep(impact, 0, 280)
-      look.lerp(focus, blend)
-      camera.position.lerp(focus.clone().addScaledVector(back, 0.42 * narrow)
-        .add(V(0, 0.91 * narrow, 0)), blend)
+    // Use one wide, elevated view for both a lip-out and a make. Ease into it
+    // on the playback clock, so a bounce or a fast roll cannot reverse the zoom.
+    if (f && !s.reduced && (f.drama || f.sink) && impact > 0) {
+      const arrival = eventTime(f, f.cupAt ?? f.drama.index)
+      const start = Math.max(0, arrival - 990)
+      const mix = T.MathUtils.smootherstep(impact, start, Math.max(740, arrival))
+      if (mix > 0) {
+        const focus = V(px, height(h, px, pz), pz)
+        const eye = focus.clone().addScaledVector(back, 2.45 * narrow)
+          .addScaledVector(V(back.z, 0, -back.x), 1.05 * narrow)
+        eye.y += 2.3 * narrow
+        // Follow a miss out of frame without swinging back around the pin.
+        if (!f.sink && impact > arrival) {
+          const offset = p.clone().sub(focus)
+          offset.multiplyScalar(T.MathUtils.smoothstep(offset.length(), 0.3, 1.6) *
+            T.MathUtils.smoothstep(impact - arrival, 0, 250))
+          focus.add(offset)
+          eye.add(offset)
+        }
+        look.lerp(focus, mix)
+        camera.position.lerp(eye, mix)
+        if (mix > 0.35) player.body.visible = false
+      }
     }
     // Center the scout camera on first contact, including wind drift.
     const introducing = s.intro != null && !done && !f
@@ -361,6 +367,31 @@ export async function course(el) {
         player.body.position.z -= 1.4 * (Math.sin(turn + twist) - Math.sin(turn))
       }
     }
+    // Smooth vertical bounce separately so tracking never falls behind a drive.
+    if (follow && !s.reduced) {
+      chaseY = T.MathUtils.damp(chaseY ?? camera.position.y, camera.position.y, 18, dt)
+      camera.position.y = Math.max(chaseY, height(h, camera.position.x, camera.position.z) + 0.5)
+    }
+    // Keep nearby turn changes continuous. Long transfers across the course
+    // use a clean cut instead of racing through trees or terrain.
+    if (!changedHole && !s.reduced && !introducing && !f && !fly) {
+      const distance = lastEye.distanceTo(camera.position)
+      if (returning && (distance > 26 || distance < 0.01)) returning = false
+      if (returning || (!done && distance < 4)) {
+        const weight = Math.exp(-(returning ? 8 : 16) * dt)
+        // Interpolate directions, keeping the far aim point from dominating
+        // the first frame as we pull away from the much nearer cup.
+        const direction = look.clone().sub(camera.position).normalize()
+        const previousDirection = lastFocus.clone().sub(lastEye).normalize()
+        const rotation = new T.Quaternion().setFromUnitVectors(direction, previousDirection)
+        direction.applyQuaternion(new T.Quaternion().slerp(rotation, weight))
+        camera.position.lerp(lastEye, weight)
+        look.copy(camera.position).add(direction)
+        camera.position.y = Math.max(camera.position.y, height(h, camera.position.x, camera.position.z) + 0.5)
+      }
+    }
+    lastEye.copy(camera.position)
+    lastFocus.copy(look)
     camera.lookAt(look)
     camera.updateMatrixWorld()
     sky.position.copy(camera.position)
