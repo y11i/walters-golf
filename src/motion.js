@@ -24,8 +24,9 @@ export function power(v, [a, b, c]) {
 // Map level travel into the same units as the rotational detector.
 const degreesPerMetre = maxBackswingDegrees / 0.6
 // Keep sensor thresholds and packet units stable. Scale only power and pose.
-const fullArc = level => level ? 1.5 * degreesPerMetre : 170
-const fullReturnSpeed = 3 // metres per second
+const fullTravel = 0.85 // metres
+const fullArc = level => level ? fullTravel * degreesPerMetre : 170
+const fullReturnSpeed = 2.2 // metres per second
 
 export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
   if (isPutt(ci) && Number.isFinite(puttArc)) return puttPower(puttArc, peak)
@@ -34,7 +35,7 @@ export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
   const speed = Math.min(maxPower, power(rate, controllerCurve) * 1.38)
   if (!Number.isFinite(swingArc)) return speed // earlier controllers
   const length = Math.min(maxPower, Math.max(0, swingArc / fullArc(levelSwing)))
-  const lengthWeight = ci >= 9 ? 0.6 : 0.4
+  const lengthWeight = levelSwing ? (ci >= 9 ? 0.75 : 0.65) : (ci >= 9 ? 0.6 : 0.4)
   return speed * (1 - lengthWeight) + length * lengthWeight
 }
 // The vertical component of the screen normal is independent of compass heading.
@@ -95,6 +96,8 @@ export function sensor(send, curve) {
     glide = null,
     back = null,
     stroke = null,
+    lastTakeaway = null,
+    settleUntil = 0,
     previousForward = null
   const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0)
   const norm = (v) => Math.hypot(...v)
@@ -139,7 +142,8 @@ export function sensor(send, curve) {
   function press() {
     const atRest = stance() === 'ready'
     reset()
-    if (!putting || !atRest) history = []
+    // Preserve the two quiet samples so a sweep starting on touch is visible.
+    if (!atRest || (!putting && !history.every(h => h.acceleration))) history = []
     lastPose = 0
     spent = false
     arm = crypto.randomUUID()
@@ -153,8 +157,8 @@ export function sensor(send, curve) {
       dot(previousForward.axis, back.turn) > 0.82 * arc
     return arc >= 4 && back.moving >= 0.076 && !wrongWay
   }
-  // Integrate the full vector. Distance from address sets the pose and
-  // direction of travel, while actual 3D speed sets the return effort.
+  // Measure displacement on the way back. Once velocity reverses, project
+  // onto the axis at the top so passing address cannot flip the sign again.
   function glideRate(accel, dt, t) {
     if (!accel || !accel.every(Number.isFinite)) {
       glide = null
@@ -168,6 +172,7 @@ export function sensor(send, curve) {
     }
     const g = glide
     const before = norm(g.position)
+    const axis = before ? unit(g.position) : null
     g.rest = strength < 0.16 ? g.rest + dt : 0
     for (let i = 0; i < accel.length; i++) g.speed[i] += accel[i] * dt
     // Low acceleration alone can mean steady travel. Zero only small
@@ -180,7 +185,10 @@ export function sensor(send, curve) {
       glide = null
       return 0
     }
-    return (norm(g.position) - before) / dt * (putting ? fullPuttDegrees : degreesPerMetre)
+    const scale = putting ? fullPuttDegrees : degreesPerMetre
+    if (stroke) return dot(g.speed, stroke.axis) * scale
+    g.axis = axis
+    return (norm(g.position) - before) / dt * scale
   }
   function sample(raw, t, hasGyro = true, up = null, acceleration = null) {
     if (!back && facingUp === null && up !== null) quiet = 0
@@ -197,7 +205,7 @@ export function sensor(send, curve) {
     const arc = back ? norm(back.turn) : 0
     const remaining = arc - (stroke?.distance ?? 0)
     // Let the club lift visibly on shorter takeaways without boosting shot power.
-    const shown = putting ? remaining : remaining * maxBackswingDegrees / (glide?.active ? degreesPerMetre * 0.9 : 100)
+    const shown = putting ? remaining : remaining * maxBackswingDegrees / (glide?.active ? fullArc(true) : 100)
     const pose = back && isBackswing(arc, t)
       ? Math.round(Math.min(maxBackswingDegrees, Math.max(1, shown)))
       : 0
@@ -224,6 +232,11 @@ export function sensor(send, curve) {
     history.shift()
     let speed = norm(vec)
     if (spent || t < lock) return
+    if (t < settleUntil) {
+      quiet = accel && norm(accel) < 0.45 ? quiet + dt : 0
+      if (quiet >= 0.25) settleUntil = 0
+      return
+    }
     if (gyro && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
       if (glide?.active && !accel) return reset()
       const rate = glideRate(accel, dt, t)
@@ -234,6 +247,19 @@ export function sensor(send, curve) {
         quiet = dwell()
       }
       if (glide?.active) {
+        // Compare only horizontal travel. Both halves of a golf swing can
+        // rise, and a new practice swing can establish either handedness.
+        if (!stroke && lastTakeaway && t - lastTakeaway.at < 15000) {
+          const horizontal = glide.position.slice(0, 2)
+          const distance = norm(horizontal)
+          if (distance >= 0.025 && dot(horizontal, lastTakeaway.axis) < -0.82 * distance) {
+            reset()
+            settleUntil = t + 1800
+            lastTakeaway = null
+            send({ missed: 'Settle, then swing back first' })
+            return
+          }
+        }
         vec = [rate, 0, 0]
         speed = Math.abs(rate)
       }
@@ -312,6 +338,7 @@ export function sensor(send, curve) {
       // Keep the return axis fixed. Rolling the wrist at the top cannot steer
       // the detector around to count a continued backswing as a strike.
       stroke = {
+        axis: glide?.active ? (glide.axis ?? unit(glide.position)) : null,
         start: t,
         minReturn,
         dir: backwards.map((v) => -v),
@@ -417,6 +444,10 @@ export function sensor(send, curve) {
     report(t, p, { peak, swingArc: arc, levelSwing: !!glide?.active, ...form })
   }
   function report(t, p, metrics) {
+    if (glide?.active && stroke?.axis) {
+      const horizontal = stroke.axis.slice(0, 2)
+      if (norm(horizontal) > 0.35) lastTakeaway = { axis: unit(horizontal), at: t }
+    }
     if (arm) {
       spent = true
       send({ hit: p, token: arm, ...metrics })
