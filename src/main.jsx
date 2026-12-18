@@ -14,13 +14,14 @@ import { holes, lie, clamp, par, holeWind, pinDistance, placePin } from './holes
 import { clubs, bag, range, roughLoss, isPutt, putter, puttYards } from './clubs'
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
-import { rewardSound, unlock, swingSound, finishSound, muted, toggleSound } from './audio'
+import { rewardSound, unlock, swingSound, practiceSound, finishSound, muted, toggleSound } from './audio'
 import { hats, assignHats, chooseHat } from './hatSelection'
 import { recordShot } from './records.js'
 import { contactMs, phoneContactMs, directShot } from './shotTime.js'
 import './style.css'
 import { nextPlayer, teeOrder, strokes, winners } from './multiplayer'
 import { controllerLink } from './controllerLink'
+import { MotionDebugger } from './motionDebugger'
 const phonePoseTimeout = 240
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
 const params = new URLSearchParams(location.search),
@@ -348,7 +349,7 @@ function strike(p, practice, motion = null) {
     const readout = feedback ? result + ' · ' + feedback : result
     msg('Practice · ' + percent(level) + '% · ' + readout, 3100)
     if (fromPhone) send({ rehearsal: readout })
-    swingSound(ci, level, null, windup)
+    practiceSound(ci, level, windup)
     return
   }
   if (level < 0.002) return
@@ -454,7 +455,47 @@ let token = '',
   result = '',
   status = '',
   lastLive = 0
+const motionDebugger = new MotionDebugger()
+let motionRecording = null,
+  lastOrientation = {},
+  motionLabel = 'normal'
+function startMotionRecording() {
+  motionDebugger.start()
+  motionRecording = motionDebugger.session
+  draw()
+}
+async function finishMotionRecording() {
+  const recording = motionDebugger.stop()
+  if (!recording) return
+  motionRecording = null
+  try {
+    const response = await fetch('/debug-sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(recording),
+    })
+    const saved = await response.json()
+    result = response.ok ? 'Saved debugger session on Mac' : 'Could not save debugger session'
+    if (!response.ok) console.error(saved)
+  } catch {
+    result = 'Mac was unreachable; session stayed on phone'
+    const blob = new Blob([JSON.stringify(recording, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'walters-golf-motion-' + recording.startedAt.replace(/[:.]/g, '-') + '.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  draw()
+}
+function labelMotion(name) {
+  motionLabel = name
+  motionDebugger.label(name)
+  draw()
+}
 const controller = phoneSensor((o) => {
+  if (motionRecording) motionDebugger.event({ at: performance.now(), label: motionLabel, stance: controller.stance(), ...o })
   if (o.retry) result = 'Return too far off line · Try again'
   if (o.missed) result = o.missed + ' · Try again'
   if (o.speed !== undefined) {
@@ -572,12 +613,33 @@ async function enable() {
       window.DeviceOrientationEvent?.requestPermission?.() ?? 'granted',
     ])
     if (motion.value !== 'granted') throw Error()
-    if (orientation.value === 'granted') addEventListener('deviceorientation', controller.orient)
+    if (orientation.value === 'granted') addEventListener('deviceorientation', (e) => {
+      lastOrientation = { alpha: e.alpha, beta: e.beta, gamma: e.gamma }
+      controller.orient(e)
+    })
     enabled = true
     seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
       if (document.hidden || viewingScores || pickingClub || remoteState.waiting || !seat().linked) return
+      if (motionRecording) {
+        motionDebugger.sample({
+          at: performance.now(),
+          label: motionLabel,
+          timestamp: e.timeStamp,
+          acceleration: e.acceleration
+            ? { x: e.acceleration.x, y: e.acceleration.y, z: e.acceleration.z }
+            : null,
+          accelerationIncludingGravity: e.accelerationIncludingGravity
+            ? { x: e.accelerationIncludingGravity.x, y: e.accelerationIncludingGravity.y, z: e.accelerationIncludingGravity.z }
+            : null,
+          rotationRate: e.rotationRate
+            ? { alpha: e.rotationRate.alpha, beta: e.rotationRate.beta, gamma: e.rotationRate.gamma }
+            : null,
+          orientation: lastOrientation,
+          stance: controller.stance(),
+        })
+      }
       err = controller.sample(e, e.timeStamp || performance.now()) ? '' : 'Motion travel unavailable · Check motion access'
     })
   } catch {
@@ -665,6 +727,14 @@ function Phone() {
     )
   }
   const stance = controller.stance()
+  const padTone =
+    status === 'Lift to reset'
+      ? 'locked'
+      : status
+        ? 'armed'
+        : stance === 'ready'
+          ? 'ready'
+          : 'not-ready'
   const pad =
     status === 'Lift to reset'
       ? status
@@ -718,12 +788,37 @@ function Phone() {
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
+      {import.meta.env.DEV && enabled && (
+        <div className="motionRecorder">
+          <strong>Motion debugger</strong>
+          <div className="motionLabels">
+            {['normal', 'phantom', 'missed', 'weak', 'strong'].map((label) => (
+              <button
+                key={label}
+                className={motionLabel === label ? 'selected' : ''}
+                disabled={!motionRecording}
+                onClick={() => labelMotion(label)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button onClick={motionRecording ? finishMotionRecording : startMotionRecording}>
+            {motionRecording ? 'Stop & download motion' : 'Record motion test'}
+          </button>
+          <small>
+            {motionRecording
+              ? motionDebugger.count + ' samples · label each attempt, then stop'
+              : 'Use this to capture phantom, missed, weak, and strong swings.'}
+          </small>
+        </div>
+      )}
       {s.waiting ? (
         <p>Waiting for your turn</p>
       ) : (
         <>
           <button
-            className={'pad ' + (status && (stance === 'ready' || stance === 'swing') ? 'down' : '')}
+            className={'pad ' + padTone + (status && (stance === 'ready' || stance === 'swing') ? ' down' : '')}
             disabled={!enabled || !linked || s.done || s.busy}
             onPointerDown={(e) => {
               if (status) return
@@ -1833,6 +1928,9 @@ async function init() {
           power: swingPower,
           liveBackswing: liveBackswing || null,
           releasedFrom,
+          // Practice is a rehearsal from the back-left stance; only a live
+          // shot hold/arm brings the golfer forward to address.
+          atAddress: !!(armed || flight || (held && !training)),
         },
         t,
       )

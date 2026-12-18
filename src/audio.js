@@ -208,6 +208,24 @@ export function swingSound(ci, p, shot, windup = contactMs) {
     rush(1660, 0.86, 0.19, impact + shot.duration / 1000 + 0.16, 0.145, 370)
   }
 }
+
+// Practice swings get a lighter, unmistakable club-through-air cue without
+// pretending there was ball contact.
+export function practiceSound(ci, p, windup = contactMs) {
+  if (!ctx || muted) return
+  const putt = ci >= 14
+  const strength = Math.sqrt(Math.min(Math.max(0, p), 1))
+  quietUntil = ctx.currentTime + 0.8
+  rush(
+    putt ? 180 : 250,
+    putt ? 0.2 : 0.32,
+    putt ? 0.018 : 0.055 + 0.1 * strength,
+    (0.11 * windup) / contactMs,
+    (0.18 * windup) / contactMs,
+    putt ? 330 : 1180,
+  )
+  note(putt ? 280 : 190, 0.12, putt ? 0.012 : 0.018, 0.16)
+}
 // Slightly detuned groups swell in pitch on a close approach and fall on a miss.
 function crowd(wait,d,from,to) {
   rush(780,d+.28,.13,wait,d*.6,1300)

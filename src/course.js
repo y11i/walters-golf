@@ -132,7 +132,7 @@ export async function course(el) {
   const tmp = new T.Object3D()
   dots.frustumCulled = trail.frustumCulled = false
   const lastEye = V(), lastFocus = V()
-  let returning = false, lastShot = null, chaseY
+  let returning = false, lastShot = null, chaseY, addressMix = 0
   let active,
     terrain,
     time,
@@ -178,9 +178,10 @@ export async function course(el) {
   resize()
   addEventListener('resize', resize)
   return (s, t) => {
-    const { h, x, z, angle, flight: f, done, ci, scout, preview } = s
+    const { h, x, z, angle, flight: f, done, ci, scout, preview, atAddress } = s
     const dt = clamp((t - previous) / 1000, 0, 0.1)
     previous = t
+    addressMix = T.MathUtils.damp(addressMix, atAddress || f ? 1 : 0, 12, dt)
     scoutMix = clamp(scoutMix + dt * (scout ? 1.45 : -2.15), 0, 1)
     const fly = T.MathUtils.smoothstep(scoutMix, 0, 1)
     const changedHole = h !== active
@@ -201,8 +202,10 @@ export async function course(el) {
     const impact = age - (s.releasedFrom === null ? contactMs : phoneContactMs)
     player.hat(s.hat)
     player.shirt(s.shirt)
+    // Practice alongside the ball, perpendicular to the shot at every bearing.
     player.body.position.set(x, ground + 0.012, z)
     player.body.rotation.y = -a
+    player.body.translateX(-0.46 * (1 - addressMix))
     sun.position.set(x + 7, ground + 10, z + 4)
     sun.target.position.set(x, ground, z)
     receiver.visible = !done || D === 0

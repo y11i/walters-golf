@@ -517,6 +517,22 @@ button.gold,
   color: var(--deep);
   background: var(--light);
 }
+.remote .pad.ready {
+  background: #8ee28a;
+  color: #123b2d;
+  box-shadow: 0 0 0 3px #174b38, 3px 4px #174b38;
+}
+.remote .pad.not-ready {
+  background: #f0b24d;
+  color: #4b2c09;
+  box-shadow: 0 0 0 3px #6b3d0b, 3px 4px #6b3d0b;
+}
+.remote .pad.armed,
+.remote .pad.locked {
+  background: #ef6f63;
+  color: #4e1715;
+  box-shadow: 0 0 0 3px #651d1a, 3px 4px #651d1a;
+}
 .swing kbd {
   border-color: #24485966;
 }
@@ -1239,6 +1255,35 @@ table {background: var(--paper); color: var(--ink)}
 .phoneBag {
   touch-action: pan-y;
   gap: 8px;
+}
+.motionRecorder {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+.motionRecorder button {
+  font-size: 16px;
+  padding: 8px 12px;
+}
+.motionRecorder small {
+  opacity: 0.8;
+}
+.motionRecorder strong {
+  color: var(--gold);
+}
+.motionLabels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.motionLabels button {
+  padding: 4px 7px;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.motionLabels button.selected {
+  background: var(--gold);
+  color: var(--ink);
 }
 .phoneBag h2 {
   color: var(--gold);

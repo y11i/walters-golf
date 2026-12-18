@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { phoneSensor, sensor, defaults, power, phonePower, controllerCurve, faceOffset, screenUp } from './src/motion.js'
+import {
+  phoneSensor,
+  sensor,
+  defaults,
+  power,
+  phonePower,
+  controllerCurve,
+  faceOffset,
+  screenUp,
+  practiceSwingLockMs,
+} from './src/motion.js'
 function setup(ms = 16) {
   let t = 100,
     out = []
@@ -117,6 +127,21 @@ test('one result after deceleration without waiting for a still finish', () => {
   move(0, 500)
   assert.equal(events().length, 1)
   assert.equal(Math.round(events()[0].practice * 100), 50)
+})
+
+test('practice swings can be repeated after the short recovery window', () => {
+  const { move, events } = setup()
+  const rehearsal = () => {
+    move(140, 220)
+    move(-410, 210)
+    move(0, 80)
+  }
+  move(0, 400)
+  rehearsal()
+  assert.equal(events().length, 1)
+  move(0, practiceSwingLockMs + 420)
+  rehearsal()
+  assert.equal(events().length, 2)
 })
 test('immediate compact swing after thumb down, without a second pause', () => {
   const { s, move, events } = setup()
@@ -603,6 +628,19 @@ test('putt tempo only nudges the extremes and respects the power cap', () => {
     assert.equal(at(9), base * 1.02)
   }
   assert.equal(phonePower({puttArc: 84, peak: 900}, 14), 1)
+})
+
+test('short phone chips stay controllable through a brisk return', () => {
+  for (const ci of [9, 10, 11, 12, 13]) {
+    for (const speed of [0.5, 1.5, 3]) {
+      const chip = metres => phonePower({
+        levelSwing: true, swingArc: metres * 85 / 0.6, peak: speed * 85 / 0.6,
+      }, ci)
+      assert.ok(chip(0.28) < 0.25)
+      for (let cm = 9; cm <= 85; cm++)
+        assert.ok(chip(cm / 100) > chip((cm - 1) / 100))
+    }
+  }
 })
 
 test('controlled travel reaches full power while a fast flick stays short', () => {

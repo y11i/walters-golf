@@ -110,9 +110,9 @@ export const holes = [
     name: 'Glacier Run',
     dusk: 0.13,
     par: 5,
-    length: 559,
+    length: 538,
     rise: 12,
-    elbow: [-62, 282],
+    elbow: [-78, 264],
     width: 19,
     wind: [6, 195],
     green: [17, 11],
@@ -123,14 +123,14 @@ export const holes = [
       [-3, 72, 19, 39],
     ],
     sand: [
-      [-82, 248, 6, 15, 0.12],
-      [-67, 91, 7, 13, -0.25],
+      [-75, 236, 20, 7, 0.12],
+      [-80, 91, 7, 13, -0.25],
       [-29, 6, 9, 5, -0.4],
-      [5, 20, 9, 4, -0.2],
+      [-9, 20, 9, 4, -0.2],
       [69, 234, 5, 13],
     ],
     lodge: [49, -24],
-    hint: 'Drive left for room to lay up, or carry the trees to the narrow right fairway. Both routes curl around the lake.',
+    hint: 'Play left for a safe layup, or power over the ridge on the right to reach the green in two.',
   },
   {
     name: 'Lodge Lane',
@@ -252,7 +252,7 @@ export function greenEdge(h, x, z) {
 export function boundary(h, x, z) {
   if (!h.elbow) return 100
   // A wooded ridge guards the carry to the right landing shelf.
-  return ellipse(x, z, [36, 335, 58, 53, 0.22]) + 1.6 * Math.sin(x * 0.16 + z * 0.09)
+  return ellipse(x, z, [36, 314, 58, 53, 0.22]) + 1.6 * Math.sin(x * 0.16 + z * 0.09)
 }
 export function rightLane(z) {
   return 54 * smooth(z / 95) + 5 * Math.sin(z / 31)

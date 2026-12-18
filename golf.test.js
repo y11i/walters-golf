@@ -118,9 +118,9 @@ test('all clubs produce finite paths and even a great drive can go out of bounds
 
 test('the sixth suggests a layup that stops safely short of the pond', () => {
   const h = holes[5],
-    { ci, angle } = caddie(h, -60, 271)
+    { ci, angle } = caddie(h, -78, 271)
   assert.ok(ci > 2 && ci < 10)
-  const f = simulate(h, -60, 271, angle, ci, 1)
+  const f = simulate(h, -78, 271, angle, ci, 1)
   assert.equal(f.penalty, '')
   assert.equal(lie(h, f.end.x, f.end.z), 'Fairway')
   assert.ok(f.end.z > 70 && f.end.z < 130)
@@ -379,7 +379,9 @@ test('Glacier Run drives left to a playable elbow then turns right', () => {
   const tee = caddie(h, 0, h.length)
   const drive = simulate(h, 0, h.length, tee.angle, tee.ci, 1)
   const {x, z} = drive.end
-  assert.ok(x < -50 && tee.angle < -10)
+  assert.ok(x < -70 && tee.angle < -15)
+  const longShot = simulate(h, x, z, 0, 1, 1.05)
+  assert.ok(longShot.end.z > h.green[1])
   assert.equal(lie(h, x, z), 'Fairway')
   const next = caddie(h, x, z)
   const layup = simulate(h, x, z, next.angle, next.ci, 1)
@@ -387,24 +389,24 @@ test('Glacier Run drives left to a playable elbow then turns right', () => {
   assert.equal(lie(h, layup.end.x, layup.end.z), 'Fairway')
 })
 
-test('Glacier Run has a direct right carry, water down the middle and a dry right approach', () => {
+test('Glacier Run rewards clearing the right ridge with a green in two', () => {
   const h = holes[5]
   const drive = (angle, power) => simulate(h, 0, h.length, angle, 0, power)
   assert.equal(drive(0, 1).penalty, 'Water')
   assert.equal(drive(11, 1).penalty, 'Out')
-  const cut = drive(11, 1.05)
-  assert.equal(cut.penalty, '')
-  const { x, z } = cut.end
-  assert.ok(x > 45 && z < 280)
-  assert.equal(lie(h, x, z), 'Fairway')
-  const next = caddie(h, x, z)
-  const layup = simulate(h, x, z, next.angle, next.ci, 1)
-  assert.ok(layup.end.x > 30)
-  assert.equal(lie(h, layup.end.x, layup.end.z), 'Fairway')
-  const approach = caddie(h, layup.end.x, layup.end.z)
-  const args = [h, layup.end.x, layup.end.z, approach.angle, approach.ci]
-  const finish = simulate(...args, targetPower(...args))
-  assert.equal(lie(h, finish.end.x, finish.end.z), 'Green')
+  for (const angle of [9, 10, 11, 12]) {
+    const cut = drive(angle, 1.05)
+    assert.equal(cut.penalty, '')
+    const { x, z } = cut.end
+    assert.ok(x > 45)
+    assert.equal(lie(h, x, z), 'Fairway')
+    const next = caddie(h, x, z)
+    const args = [h, x, z, next.angle, next.ci]
+    const power = targetPower(...args)
+    assert.ok(power <= 1)
+    const finish = simulate(...args, power)
+    assert.equal(lie(h, finish.end.x, finish.end.z), 'Green')
+  }
 })
 
 test('firm center rolls drop with a driver, iron or putter, while glancing and hot shots run past', () => {

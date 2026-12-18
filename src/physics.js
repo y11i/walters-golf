@@ -15,7 +15,7 @@ export function caddie(h, x, z) {
   if (surface === 'Fringe') ci = d > 10 && d <= 18 ? 13 : putter
   // Leave a wedge in when a full recovery would finish in the water.
   const creek = h.name === 'Bear Creek' && surface === 'Rough' && d < 260
-  const pond = h.elbow && surface !== 'Tee' && d < 352 && z > 160
+  const pond = h.elbow && surface !== 'Tee' && d < 352 && z > 160 && d > range(1, surface) + 3
   if (pond || (creek && d > range(1, surface) + 3)) {
     const layup = choices.find((i) => range(i, surface) < d - 90)
     if (layup !== undefined) ci = layup
