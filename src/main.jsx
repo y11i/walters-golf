@@ -430,12 +430,17 @@ function settle() {
         ' · ' +
         (done ? (f.sink ? resultName(n, h.par) : 'Stroke limit') : reaction.title)
       if (f.sink) reaction.tier = celebrationTier(n, h.par)
-      takeTurn(next)
+      // The lobby snapshot below owns the turn transition online. Applying a
+      // local turn first resets the swing clock in the same frame the flight
+      // disappears, which can flash the golfer/camera on contact.
+      if (!online) takeTurn(next)
     }
   }
   if (online) {
-    applyGame(queuedState, true)
+    const state = queuedState
     queuedState = null
+    if (state) applyGame(state, true)
+    else update()
     return
   }
   save()
