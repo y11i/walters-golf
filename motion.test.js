@@ -647,3 +647,89 @@ test('phone practice and hits use travel alone, including on phones without rota
     assert.equal(phonePower(shots[0], putting ? 14 : 0), phonePower(plain, putting ? 14 : 0))
   }
 })
+
+test('phone club rises through an unaccelerated sweep after a small sideways jolt', () => {
+  for (const live of [false, true]) for (const axis of ['x', 'y', 'z']) {
+    const events = []
+    const s = phoneSensor(o => events.push(o))
+    let t = 0
+    function move(a, count, wobble = 0) {
+      for (let i = 0; i < count; i++)
+        s.sample({ acceleration: { x: 0, y: 0, z: 0, [axis]: a, [axis === 'x' ? 'y' : 'x']: wobble } }, t += 10)
+    }
+    move(0, 35)
+    if (live) s.press()
+    move(0, 5, 0.45)
+    move(4, 15)
+    move(0, 15)
+    const early = s.pose
+    move(0, 25)
+    assert.ok(early > 0 && s.pose > early + 5, axis + ' ' + early + ' -> ' + s.pose)
+    move(-4, 15)
+    move(0, 22)
+    move(-8, 22)
+    move(8, 22)
+    move(0, 35)
+    assert.equal(events.filter(o => live ? o.hit : o.practice).length, 1)
+  }
+})
+
+test('curved screen-up swings measure displacement and return speed in three dimensions', () => {
+  for (const live of [false, true]) for (const hz of [30, 60, 100]) {
+    function swing(duration, yaw, pitch = 0) {
+      const events = []
+      const s = phoneSensor(o => events.push(o))
+      let t = 0, previous = [0, 0, 0], velocity = [0, 0, 0]
+      const step = point => {
+        const next = point.map((x, i) => (x - previous[i]) * hz)
+        const [x, y, z] = next.map((v, i) => (v - velocity[i]) * hz)
+        previous = point
+        velocity = next
+        const progress = point[2] / 0.65
+        const a = yaw * progress, b = pitch * progress
+        const lateral = y * Math.cos(a) - x * Math.sin(a)
+        s.orient({ alpha: a * 180 / Math.PI, beta: b * 180 / Math.PI, gamma: 0 })
+        s.sample({ acceleration: {
+          x: x * Math.cos(a) + y * Math.sin(a),
+          y: lateral * Math.cos(b) + z * Math.sin(b),
+          z: z * Math.cos(b) - lateral * Math.sin(b),
+        } }, t += 1000 / hz)
+      }
+      const path = u => [0.45 * Math.sin(u * 1.6), 0.2 * u, 0.65 * u * u]
+      const move = (seconds, fn) => {
+        const count = Math.round(seconds * hz)
+        for (let i = 1; i <= count; i++) step(path(fn(i / count)))
+      }
+      move(0.4, () => 0)
+      if (live) s.press()
+      move(0.75, t => (1 - Math.cos(Math.PI*t)) / 2)
+      move(0.22, () => 1)
+      assert.ok(s.pose > 60)
+      assert.ok(!events.some(o => o.hit || o.practice))
+      move(duration, t => (1 + Math.cos(Math.PI*t)) / 2)
+      move(0.35, () => 0)
+      const shots = events.filter(o => live ? o.hit : o.practice)
+      assert.equal(shots.length, 1)
+      assert.ok(Math.abs(shots[0].swingArc * 0.6 / 85 - Math.hypot(...path(1))) < 0.1)
+      return phonePower(shots[0], 0)
+    }
+    const slow = swing(0.74, 0)
+    assert.ok(swing(0.36, 0) > slow)
+    // The port starts toward the player, then points forward or down.
+    for (const [yaw, pitch] of [[Math.PI, 0], [0, Math.PI / 2], [1.2, 1.1]]) {
+      assert.ok(Math.abs(swing(0.74, yaw, pitch) - slow) < 0.01)
+      assert.ok(swing(0.36, yaw, pitch) > slow)
+    }
+  }
+})
+
+test('tilting the charging port downward and back in place does not raise or strike', () => {
+  const events = []
+  const s = phoneSensor(o => events.push(o))
+  s.press()
+  for (let i = 0; i <= 180; i++) {
+    s.orient({ alpha: i, beta: 90 - Math.abs(i - 90), gamma: 0 })
+    s.sample({ acceleration: { x: 0, y: 0, z: 0 } }, i * 10)
+  }
+  assert.ok(!events.some(o => o.hit || o.practice || o.backswing))
+})

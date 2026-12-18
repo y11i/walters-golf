@@ -68,7 +68,7 @@ Tap **Scorecard** on your phone to check everyone’s scores, even while waiting
 
 Tap **View** to scout. Changing clubs, aiming and practicing keep the camera there. Tap **View** again or press the shot pad to return to your golfer.
 
-**Phone swings** use gravity-free acceleration along the initial direction of travel. Hold the screen up, pause, sweep back and return through the starting position. Wrist rotation does not steer the shot or add power. Aim with the controls. Both practice and live swings need a phone that reports linear acceleration. Travel is an estimate and can drift.
+**Phone swings** use gravity-free acceleration in three dimensions. Start screen up, pause, and swing back naturally. The charging port can point down or forward at the top. Swing back through the starting position. Wrist rotation does not steer the shot or add power. Aim with the controls. The club rises with estimated distance from the starting point. The downswing uses speed along the curved return path. When available, orientation keeps the acceleration axes aligned as the phone moves. Travel is an estimate and can drift.
 
 **Putting** uses roughly 1 metre of backswing for full power. A very slow or fast return adjusts power by up to 2%. Contact registers at 85% of the return. Practice shows estimated distance after the swing.
 
@@ -85,7 +85,7 @@ Each hole has original terrain and hazards. The following real holes informed sp
 | 3 · Bear Creek | 5 | 498 | A bending fairway turns back to cross a creek, inspired by the routing of [Amen Corner](https://www.masters.com/pdf/ANGC_CourseMap2025.pdf). |
 | 4 · Lookout Point | 3 | 107 | [Pebble Beach 7](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf) supplied the short blue-tee yardage for a windy downhill wedge. |
 | 5 · Split Rock | 4 | 388 | The [Pebble Beach 8 gold tees](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf) inspired a placement shot before a carry over an inlet. |
-| 6 · Glacier Run | 5 | 559 | [Augusta National 15](https://shop.masters.com/details.aspx?cat=24&pn=MSTRI098) inspired a pond short of the green. Play left into the dogleg right or carry the white out-of-bounds line onto a narrow shelf for a shorter second shot. |
+| 6 · Glacier Run | 5 | 559 | A broad left fairway curves right around the lake. Carry the wooded corner from the tee to reach a narrower right fairway, or cross the water on your second shot. |
 | 7 · Lodge Lane | 4 | 371 | A shallow green, front bunker and stone wall recall the [Road Hole](https://www.theopen.com/st-andrews-150th-open/course-guide). |
 | 8 · Kingfisher Isle | 3 | 137 | The original game's island challenge draws on the [Sawgrass 17 yardage book](https://tpc.com/sawgrass/wp-content/uploads/sites/51/2020/07/2019-Rory-PS-Yardage-Book-1-1.pdf#page=45). |
 | 9 · Summit Club | 5 | 531 | A sweeping lakeside finish takes its yardage from the [Pebble Beach 18 gold tees](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf). |
