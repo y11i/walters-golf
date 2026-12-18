@@ -489,8 +489,8 @@ test('a gentle takeaway works for putters and regular clubs after a brief setup'
   }
 })
 
-test('driver and iron phone swings reach full power at 851 degrees per second', () => {
-  for (const ci of [0, 3, 4, 5, 6, 7, 8]) {
+test('legacy non-putt speed readings reach full power at 851 degrees per second', () => {
+  for (const ci of Array.from({length: 14}, (_, i) => i)) {
     assert.equal(phonePower({ peak: 574 }, ci), 0.69)
     // 815 degrees per second registered 80% with the original 1.15 multiplier.
     assert.equal(Math.round(phonePower({ peak: 815 }, ci) * 100), 96)
@@ -499,8 +499,7 @@ test('driver and iron phone swings reach full power at 851 degrees per second', 
     assert.equal(phonePower({ peak: 1190 }, ci), 1.15)
     assert.equal(phonePower({ peak: 1800 }, ci), 1.15)
   }
-  for (const ci of [1, 2, 9, 10, 11, 12, 13, 14])
-    assert.equal(phonePower({ peak: 574 }, ci), 0.5)
+  assert.equal(phonePower({ peak: 574 }, 14), 0.5)
   assert.equal(phonePower({ peak: 30, puttArc: 42 }, 14), 0.5)
 })
 
@@ -553,4 +552,55 @@ test('a thumb tap, low acceleration noise and a cancelled level takeaway cannot 
   move(-2, 16)
   move(2, 16)
   assert.ok(!out.some(o => o.hit || o.practice))
+})
+
+test('woods share iron power and wedges favor length over speed', () => {
+  const short = {peak: 851, swingArc: 34}
+  const long = {peak: 851, swingArc: 68}
+  for (let ci = 1; ci <= 8; ci++) assert.equal(phonePower(short, ci), phonePower(short, 0))
+  for (const ci of [0, 9]) {
+    assert.ok(phonePower(long, ci) > phonePower(short, ci))
+    assert.ok(phonePower(short, ci) > phonePower({...short, peak: 400}, ci))
+  }
+  assert.ok(phonePower(short, 9) < phonePower(short, 0))
+  assert.ok(phonePower({...long, peak: 400}, 9) > phonePower({...long, peak: 400}, 0))
+})
+
+for (const ms of [8, 16, 20, 33]) {
+  test('level full swing with no rotation at ' + ms + 'ms', () => {
+    for (const live of [false, true]) {
+      const shots = []
+      const s = sensor(o => { if (o.hit || o.practice) shots.push(o) }, controllerCurve)
+      let t = 0
+      function move(a, duration) {
+        for (let i = 0; i < Math.round(duration / ms); i++)
+          s.sample([0,0,0], t += ms, true, true, [live ? a : -a, 0])
+      }
+      move(0, 400)
+      if (live) s.press()
+      move(8, 250)
+      move(-8, 250)
+      move(0, 250)
+      assert.equal(shots.length, 0)
+      move(-12, 200)
+      move(12, 200)
+      move(0, 400)
+      assert.equal(shots.length, 1)
+      assert.ok(shots[0].levelSwing)
+      assert.ok(phonePower(shots[0], 0) > 0.55)
+    }
+  })
+}
+
+test('putt tempo only nudges the extremes and respects the power cap', () => {
+  for (const puttArc of [4, 21, 42, 70]) {
+    const at = rate => phonePower({puttArc, peak: rate * puttArc}, 14)
+    const base = puttArc / 84
+    for (const rate of [1, 2, 3, 5]) assert.equal(at(rate), base)
+    assert.equal(at(0.5), base * 0.98)
+    assert.ok(at(0.6) > at(0.5) && at(0.6) < base)
+    assert.ok(at(6) > base && at(6) < at(9))
+    assert.equal(at(9), base * 1.02)
+  }
+  assert.equal(phonePower({puttArc: 84, peak: 900}, 14), 1)
 })
