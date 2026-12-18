@@ -803,3 +803,31 @@ test('first gentle sweep can start on touch and turn directly into an angled ret
     assert.ok(phonePower(shots[0], 0) < 0.35)
   }
 })
+
+test('phone ignores hand adjustments, low sensor drift and motion already underway', () => {
+  for (const live of [false, true]) for (const kind of ['adjust', 'drift', 'moving', 'recoil']) {
+    const events = []
+    const s = phoneSensor(o => events.push(o))
+    let t = 0
+    function move(x, count) {
+      for (let i = 0; i < count; i++)
+        s.sample({ acceleration: { x, y: 0, z: 0 } }, t += 10)
+    }
+    move(0, kind === 'moving' ? 1 : 35)
+    if (live) s.press()
+    const [a, n] = {adjust: [4, 11], drift: [0.35, 65], moving: [5, 30], recoil: [8, 32]}[kind]
+    move(a, n)
+    move(-a, n)
+    const m = kind === 'recoil' ? 19 : n
+    move(-a, m)
+    move(a, m)
+    move(0, 60)
+    assert.ok(!events.some(o => 'hit' in o || 'practice' in o), kind)
+    if (kind !== 'recoil') assert.ok(!events.some(o => o.backswing), kind)
+    move(4, 20)
+    move(-4, 40)
+    move(4, 20)
+    move(0, 35)
+    assert.equal(events.filter(o => (live ? 'hit' : 'practice') in o).length, 1, kind)
+  }
+})
