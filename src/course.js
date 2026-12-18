@@ -190,6 +190,7 @@ export async function course(el) {
     const age = t - s.swingAt
     const impact = age - (s.releasedFrom === null ? contactMs : phoneContactMs)
     player.hat(s.hat)
+    player.shirt(s.shirt)
     player.body.position.set(x, ground + 0.012, z)
     player.body.rotation.y = -a
     sun.position.set(x + 7, ground + 10, z + 4)

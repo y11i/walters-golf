@@ -718,13 +718,13 @@ nav {
 }
 .overlay.finished {
   backdrop-filter: none;
-  justify-items: end;
-  padding-right: 7%;
+  place-items: center;
+  padding: 0;
   background: linear-gradient(90deg, #0c486000 25%, #08295c52);
 }
 .finished article {
-  width: min(51vw, 600px);
-  animation: arrive 0.38s cubic-bezier(0.17, 0.83, 0.45, 1.23);
+  width: min(94vw, 760px);
+  animation: arrive 0.55s ease-out;
 }
 .confetti {
   position: absolute;
@@ -758,11 +758,9 @@ nav {
   }
 }
 @media (max-width: 880px) {
-  .overlay.finished {
-    padding-right: 3%;
-  }
+
   .finished article {
-    width: 56vw;
+    width: min(94vw, 760px);
     padding: 20px 12px;
   }
   .finished table {
@@ -776,13 +774,10 @@ nav {
   }
 }
 @media (max-width: 600px) {
-  .overlay.finished {
-    padding: 0 0 3vh;
-    place-items: end center;
-  }
+
   .finished article {
     width: 94vw;
-    max-height: 58vh;
+    max-height: 92dvh;
   }
   .finished table {
     margin: 12px 0;
@@ -1364,3 +1359,26 @@ table {background: var(--paper); color: var(--ink)}
   .phoneInvite p {margin-top:7px;font-size:14px}
   .pairCode {margin-top:8px}
 }
+
+.portrait { width: 40px; flex: none; display: block }
+.playerName span { display: flex; align-items: center; gap: 8px; text-align: left }
+.playerName { padding-left: 10px; width: 26%; max-width: 190px }
+.finished .playerName { font-size: 1.1em }
+@media (max-width: 600px), (max-height: 650px) {
+  .portrait { width: 27px }
+  .playerName span { gap: 3px }
+  .playerName { padding-left: 3px }
+  th, td { padding: 4px 2px }
+}
+@media (max-width: 420px) {
+  .finished table, .scoreMenu table { font-size: 13px }
+}
+
+.controllerHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.controllerHeader button { padding: 10px 14px; font-size: 16px }
+.remote.phoneScores { touch-action: pan-y; padding-inline: 8px; gap: 8px }
+.phoneScores h2 { margin: 12px 0 0; color: var(--gold) }
+.phoneScores table { font-size: clamp(13px, 4vw, 18px); margin: 10px 0 }
+.phoneScores :is(th, td) { padding: 8px 1px }
+.phoneScores .playerName { padding-left: 4px; width: 30% }
+.phoneScores button { align-self: center }

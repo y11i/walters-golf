@@ -37,5 +37,5 @@ export function returnArc() {
   function ready(t) {
     return top >= 30 && best >= top * 0.55 && moving >= 0.05 && peak >= 80 && t - lastProgress <= 100
   }
-  return { step, ready, get peak() { return peak }, get angle() { return angle } }
+  return { step, ready, get top() { return top }, get peak() { return peak }, get angle() { return angle } }
 }

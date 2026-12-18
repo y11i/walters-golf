@@ -4,21 +4,35 @@ import { fullPuttDegrees, maxBackswingDegrees, maxPower } from './swing.js'
 // Calibration depends on sustained forward speed, independent of detection.
 export const defaults = [155, 410, 850]
 export const controllerCurve = Object.freeze(defaults.map((v) => (v * 140) / 100))
-// Use the same arc as the putter animation. A steady pendulum stroke
-// should roll the same distance at different tempos.
-export const puttPower = arc => Math.max(0, Math.min(1, arc / fullPuttDegrees))
+// Average return speed relative to the takeaway keeps tap-ins and long putts
+// on the same tempo scale. Time spent paused at the top is excluded.
+export function puttPower(arc, speed) {
+  if (arc <= 0) return 0
+  const tempo = Number.isFinite(speed) ? speed / arc : 2
+  const slow = Math.max(0, (0.7 - tempo) / 0.2)
+  const fast = Math.max(0, (tempo - 5.5) / 3)
+  const adjustment = 0.02 * Math.max(-1, Math.min(1, fast - slow))
+  return Math.min(1, Math.min(1, arc / fullPuttDegrees) * (1 + adjustment))
+}
 export function power(v, [a, b, c]) {
   const p =
     v < a ? (0.2 * v) / a : v < b ? 0.2 + (0.3 * (v - a)) / (b - a) : 0.5 + (0.5 * (v - b)) / (c - b)
   // Averages can land a fraction above a calibrated boundary due to roundoff.
   return Math.max(0, Math.min(maxPower, Math.round(p * 1e9) / 1e9))
 }
-// Both the handset readout and host resolve power from the raw measurement.
-export function phonePower({ peak, puttArc }, ci) {
-  if (isPutt(ci) && Number.isFinite(puttArc)) return puttPower(puttArc)
-  const base = power(peak, controllerCurve)
-  const driverOrIron = ci === 0 || (ci >= 3 && ci <= 8)
-  return driverOrIron ? Math.min(maxPower, Math.round(base * 1.38 * 1e9) / 1e9) : base
+// Map level travel into the same units as the rotational detector.
+const degreesPerMetre = maxBackswingDegrees / 0.6
+const fullReturnSpeed = 3 // metres per second
+
+export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
+  if (isPutt(ci) && Number.isFinite(puttArc)) return puttPower(puttArc, peak)
+  if (isPutt(ci)) return power(peak, controllerCurve)
+  const rate = levelSwing ? peak / degreesPerMetre * 851 / fullReturnSpeed : peak
+  const speed = Math.min(maxPower, power(rate, controllerCurve) * 1.38)
+  if (!Number.isFinite(swingArc)) return speed // earlier controllers
+  const length = Math.min(maxPower, Math.max(0, swingArc / maxBackswingDegrees))
+  const lengthWeight = ci >= 9 ? 0.6 : 0.4
+  return speed * (1 - lengthWeight) + length * lengthWeight
 }
 // The vertical component of the screen normal is independent of compass heading.
 export function screenUp(beta, gamma) {
@@ -104,12 +118,12 @@ export function sensor(send, curve) {
   }
   function isBackswing(arc, t) {
     if (putting) return arc >= 2 && back.moving >= 0.08
-    const wrongWay =
+    const wrongWay = !glide?.active &&
       previousForward && t - previousForward.at < 30000 &&
       dot(previousForward.axis, back.turn) > 0.82 * arc
     return arc >= 4 && back.moving >= 0.076 && !wrongWay
   }
-  // For level putts, integrate gravity-free acceleration along the initial
+  // For level strokes, integrate gravity-free acceleration along the initial
   // takeaway. Braking at the top slows velocity before it reverses sign.
   function glideRate(accel, dt, t) {
     if (!accel || !accel.every(Number.isFinite)) {
@@ -134,8 +148,7 @@ export function sensor(send, curve) {
       glide = null
       return 0
     }
-    // One metre of estimated travel maps to the full putt scale.
-    return g.velocity * fullPuttDegrees
+    return g.velocity * (putting ? fullPuttDegrees : degreesPerMetre)
   }
   function sample(raw, t, hasGyro = true, up = null, acceleration = null) {
     if (!back && facingUp === null && up !== null) quiet = 0
@@ -172,7 +185,7 @@ export function sensor(send, curve) {
     const filtered = key => history[0][key].map((_, i) =>
       median(history[0][key][i], history[1][key][i], history[2][key][i]))
     let vec = filtered('raw')
-    const accel = putting && history.every(h => h.acceleration?.every(Number.isFinite)) ? filtered('acceleration') : null
+    const accel = gyro && history.every(h => h.acceleration?.every(Number.isFinite)) ? filtered('acceleration') : null
     history.shift()
     let speed = norm(vec)
     if (t - tick >= 200) {
@@ -180,10 +193,10 @@ export function sensor(send, curve) {
       send({ speed: Math.round(speed) })
     }
     if (spent || t < lock) return
-    if (putting && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
+    if (gyro && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
       if (glide?.active && !accel) return reset()
       const rate = glideRate(accel, dt, t)
-      if (glide && !glide.active && rate > Math.max(4, speed * 1.4)) {
+      if (glide && !glide.active && rate > Math.max(putting ? 4 : 22, speed * 1.4)) {
         // Choose one input before the preview starts and keep it through contact.
         glide.active = true
         back = null
@@ -195,7 +208,7 @@ export function sensor(send, curve) {
       }
     }
     const startBack = () => ({
-      rotation: gyro && !putting ? returnArc() : null,
+      rotation: gyro && !putting && !glide?.active ? returnArc() : null,
       checked: facingUp !== null,
       turn: vec.map((x) => x * dt),
       travel: speed * dt,
@@ -293,7 +306,7 @@ export function sensor(send, curve) {
         const puttArc = norm(back.turn)
         // Average return speed keeps the legacy peak field available.
         const peak = f.distance / ((t - f.start) / 1000 + dt)
-        report(t, puttPower(puttArc), { peak, puttArc })
+        report(t, puttPower(puttArc, peak), { peak, puttArc })
       }
       return
     }
@@ -336,7 +349,7 @@ export function sensor(send, curve) {
     // With no verified address, a simple wrist roll is ambiguous.
     if (!back.checked && Math.hypot(back.turn[0], back.turn[1]) < 8) return false
     const peak = rotation.peak
-    report(t, power(peak, curve), { peak, curved: true })
+    report(t, power(peak, curve), { peak, curved: true, swingArc: rotation.top })
     return true
   }
   function finish(t) {
@@ -360,8 +373,8 @@ export function sensor(send, curve) {
     if (gyro && f.crossed && arc >= 12 && Math.abs(f.dir[2]) < 0.7) form.twist = f.twist
     const peak = f.peak,
       p = power(peak, curve)
-    if (peak >= 100 && f.distance >= 12) previousForward = { axis: f.dir, at: t }
-    report(t, p, { peak, ...form })
+    if (!glide?.active && peak >= 100 && f.distance >= 12) previousForward = { axis: f.dir, at: t }
+    report(t, p, { peak, swingArc: arc, levelSwing: !!glide?.active, ...form })
   }
   function report(t, p, metrics) {
     if (arm) {

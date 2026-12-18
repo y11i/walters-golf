@@ -120,6 +120,13 @@ export function golfer(scene, ballMaterial) {
     if (cheer) freeHand.position.set(-1.231, 1.49 + nod * 0.047, -0.53 + 0.095 * Math.sin(t * 0.008))
     else freeHand.position.set(-1.26, 0.866 - nod * 0.011, -0.326)
   }
+  // The original polo bakes red into every vertex. Keep its folds as neutral shading.
+  const colors = polo.geometry.attributes.color
+  for (let i = 0; i < colors.count; i++) {
+    const shade = colors.getX(i) / 0.84
+    colors.setXYZ(i, shade, shade, shade)
+  }
+  animate.shirt = (color) => polo.material.color.set(color)
   animate.hat = wardrobeHats(head)
   animate.body = body
   return animate

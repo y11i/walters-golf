@@ -1,13 +1,12 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { sensor, controllerCurve, phonePower, puttPower, faceOffset, screenUp } from './motion'
+import { sensor, controllerCurve, phonePower, faceOffset, screenUp } from './motion'
 import {
   backswingAngle,
   chargePower,
   meterPower,
   safePower,
   percent,
-  powerLimit,
   resolveSwing,
 } from './swing'
 import qrcode from 'qrcode-generator'
@@ -114,9 +113,14 @@ function takeTurn(index) {
 }
 function update() {
   if (phone) return
+  const scorecard = draft || panel === 'title' ? undefined : players.map((player, index) => {
+    const { name, hat, scores, n, done } = index === active ? snapshot() : player
+    return { name, hat, scores, n, done }
+  })
   links.forEach((link, i) =>
     link.send({
       state: true,
+      scorecard,
       turn,
       name: draft ? draft[i] || 'Player ' + (i + 1) : multi() ? players[i].name : '',
       waiting: draft
@@ -168,7 +172,13 @@ function recommend() {
   select()
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const shirts = ['#ef392e', '#2878ed', '#16ae59', '#ffda24']
+function revealCourse() {
+  if (!reducedMotion.matches)
+    document.getElementById('root').animate({ opacity: [0, 1] }, { duration: 480, easing: 'ease-out' })
+}
 function enterCourse(showIntro) {
+  revealCourse()
   panel = showIntro && flyovers && !reducedMotion.matches ? 'intro' : ''
   introStart = null
   update()
@@ -324,7 +334,7 @@ function missText(degrees) {
 }
 function strike(p, practice, motion = null) {
   if (!ready || done || panel || flight || !Number.isFinite(p)) return
-  scout = false
+  if (!practice) scout = false
   const { power, miss: randomMiss } = resolveSwing(p, ci)
   const fromPhone = !!motion
   const measured = !isPutt(ci) && Number.isFinite(motion?.twist)
@@ -353,7 +363,7 @@ function strike(p, practice, motion = null) {
     const result = trial.penalty === 'Out' ? 'Out of bounds' : trial.penalty || yd(length)
     const readout = feedback ? result + ' · ' + feedback : result
     msg('Practice · ' + percent(level) + '% · ' + readout, 3100)
-    send({ rehearsal: readout, percent: percent(level) })
+    if (fromPhone) send({ rehearsal: readout })
     swingSound(ci, level, null, windup)
     return
   }
@@ -365,7 +375,7 @@ function strike(p, practice, motion = null) {
   flight.miss = miss
   flight.feedback = feedback
   if (fromPhone && level <= safePower && feedback) send({ feedback })
-  if (level > safePower) send({ overswing: percent(level), miss: feedback })
+  if (level > safePower) send({ overswing: true, miss: feedback })
   flight.t = swingAt
   flight.windup = windup
   swingSound(ci, level, flight, windup)
@@ -430,7 +440,7 @@ function settle() {
 function begin(pr) {
   if (!ready || done || panel || flight || held || armed) return
   phonePoseAt = -Infinity
-  scout = false
+  if (!pr) scout = false
   held = performance.now()
   training = pr
   until = 0
@@ -457,6 +467,7 @@ let token = '',
   err = '',
   remoteState = {},
   pickingClub = false,
+  viewingScores = false,
   result = '',
   status = '',
   lastLive = 0
@@ -467,15 +478,8 @@ const controller = sensor((o) => {
     speed = o.speed
     lastLive = performance.now()
   }
-  if (o.practice !== undefined || o.hit !== undefined) {
-    const p = Math.min(phonePower(o, remoteState.ci ?? 0), powerLimit(remoteState.ci ?? 0))
-    result =
-      (o.hit !== undefined ? 'Shot' : 'Practice') +
-      ' · ' +
-      percent(p) +
-      '% · ' +
-      yd(isPutt(remoteState.ci) ? puttYards(p) : p * (remoteState.cap ?? clubs[remoteState.ci ?? 0][1]))
-  }
+  if (o.practice !== undefined) result = 'Practice'
+  if (o.hit !== undefined) result = 'Shot'
   if (o.hit !== undefined) status = 'Lift to reset'
   if (seat().linked) send(o)
 }, controllerCurve)
@@ -502,6 +506,7 @@ function onLink(link) {
     if (phone) {
       release()
       pickingClub = false
+      viewingScores = false
       remoteState = {}
       if (link.linked) send({ protocol: 3, motionEnabled: enabled })
     }
@@ -510,9 +515,9 @@ function onLink(link) {
 }
 function receive(link, o, now) {
   if (phone) {
+    if (o.rehearsal) result = 'Practice · ' + o.rehearsal
     if (o.feedback) result += ' · ' + o.feedback
     if (o.overswing) result = 'Overswing · ' + o.miss
-    if (o.rehearsal) result = 'Practice · ' + Math.min(100, o.percent) + '% · ' + o.rehearsal
     if (o.state) {
       if (o.turn !== remoteState.turn || o.waiting !== remoteState.waiting) {
         release()
@@ -521,6 +526,7 @@ function receive(link, o, now) {
       if (o.ci !== remoteState.ci || o.n < remoteState.n) result = ''
       if (o.busy || o.done || o.waiting || o.turn !== remoteState.turn) pickingClub = false
       controller.setPutting(isPutt(o.ci))
+      if (!o.scorecard) viewingScores = false
       remoteState = o
     }
     return
@@ -562,7 +568,6 @@ function receive(link, o, now) {
   if (Number.isFinite(o.backswing)) {
     phoneBackswing = backswingAngle(o.backswing, isPutt(ci))
     phonePoseAt = phoneBackswing ? now : -Infinity
-    if (phoneBackswing) scout = false
   }
   // Older phones may still report power using their saved calibration.
   if (!Number.isFinite(o.peak)) return
@@ -595,7 +600,7 @@ async function enable() {
     seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
-      if (document.hidden || pickingClub || remoteState.waiting || !seat().linked) return
+      if (document.hidden || viewingScores || pickingClub || remoteState.waiting || !seat().linked) return
       const r = e.rotationRate
       let values = r && [r.alpha, r.beta, r.gamma]
       const gyro = !!values && values.every(Number.isFinite)
@@ -661,6 +666,19 @@ function Phone() {
       </section>
     )
   }
+  if (viewingScores && s.scorecard) {
+    return (
+      <section className="remote phoneScores">
+        <h2>Scorecard</h2>
+        <p>{s.done && s.last ? 'Round complete' : 'Hole ' + s.hole + ' of 9'}</p>
+        <Card roster={s.scorecard} hole={s.hole - 1} />
+        <button className="gold" onClick={() => {
+          viewingScores = false
+          draw()
+        }}>Back to controller</button>
+      </section>
+    )
+  }
   if (pickingClub) {
     function closeBag() {
       pickingClub = false
@@ -688,28 +706,33 @@ function Phone() {
   const pad =
     status === 'Lift to reset'
       ? status
-      : isPutt(s.ci) && controller.pose
-        ? 'Back · ' + percent(puttPower(controller.pose)) + '%'
-        : stance === 'tilt'
-          ? 'Turn screen up'
-          : stance === 'settle'
-            ? 'Hold still'
-            : status
-              ? stance === 'ready'
-                ? isPutt(s.ci)
-                  ? 'Ready · Putt'
-                  : 'Ready · Swing'
-                : 'Keep holding'
-              : stance === 'swing'
-                ? 'Practice'
-                : isPutt(s.ci)
-                  ? 'Ready · Hold to putt'
-                  : 'Ready · Hold to shoot'
+      : stance === 'tilt'
+        ? 'Turn screen up'
+        : stance === 'settle'
+          ? 'Hold still'
+          : status
+            ? stance === 'ready'
+              ? isPutt(s.ci)
+                ? 'Ready · Putt'
+                : 'Ready · Swing'
+              : 'Keep holding'
+            : stance === 'swing'
+              ? 'Practice'
+              : isPutt(s.ci)
+                ? 'Ready · Hold to putt'
+                : 'Ready · Hold to shoot'
   return (
     <section className="remote">
-      <small>
-        {s.name || 'Walter’s Golf'} • {linked ? 'Linked' : 'Waiting for laptop'}
-      </small>
+      <header className="controllerHeader">
+        <small>{s.name || 'Walter’s Golf'} • {linked ? 'Linked' : 'Waiting for laptop'}</small>
+        {s.scorecard && (
+          <button disabled={!!status} onClick={() => {
+            release()
+            viewingScores = true
+            draw()
+          }}>Scorecard</button>
+        )}
+      </header>
       <h2>
         {s.waiting ||
           (s.presentation
@@ -729,7 +752,7 @@ function Phone() {
           (enabled
             ? isPutt(s.ci)
               ? 'Screen up. Hold with your right thumb. Rock back and through smoothly. A longer backswing rolls farther.'
-              : 'Take your golf stance. Screen up, rear camera toward the ground. Hold the pad with your right thumb through impact.'
+              : 'Screen up. Swing back and through, keeping your wrist steady. Hold the pad through impact.'
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
@@ -1066,7 +1089,34 @@ function Setup() {
     </div>
   )
 }
-function Card() {
+function Portrait({ hat, slot }) {
+  return (
+    <svg className="portrait" viewBox="0 0 48 52" aria-hidden="true">
+      <path fill={shirts[slot]} d="M3 52Q4 35 24 35T45 52Z" />
+      <circle cx="24" cy="26" r="15" fill="white" stroke="#678996" />
+      <path stroke="#c0d5db" strokeWidth="3" strokeLinecap="round" d="M15 27h0m4 5h0m6 3h0m6-3h0m4-5h0m-11 0h0" />
+      {hat === 1 && <g fill="#122856">
+        <path d="M8 21Q9 6 24 6T40 21Z" />
+        <path fill="#ffcd37" d="M8 19H40L45 23H10Z" />
+        <circle cx="24" cy="13" r="3" fill="#fff4ce" />
+      </g>}
+      {hat === 2 && <g fill="#098777">
+        <path fill="#ffedbd" d="M5 23L12 7H36L43 23Z" />
+        <path d="M8 16H40L41 20H7ZM3 22H45V24H3Z" />
+      </g>}
+      {hat === 3 && <g fill="#d62932">
+        <path d="M8 22Q8 5 24 5T40 22Z" />
+        <circle cx="24" cy="5" r="5" fill="#fff" stroke="#aac0ca" />
+        <path fill="#af1829" d="M7 17H41V23H7Z" />
+      </g>}
+      {hat === 4 && <g fill="#242238">
+        <path d="M10 2H38V20H45V23H3V20H10Z" />
+        <path fill="#b62548" d="M10 14H38V19H10Z" />
+      </g>}
+    </svg>
+  )
+}
+function Card({ roster = players, hole = hi }) {
   return (
     <table>
       <tbody>
@@ -1084,12 +1134,14 @@ function Card() {
           ))}
           <th>{par}</th>
         </tr>
-        {players.map((p, j) => (
+        {roster.map((p, j) => (
           <tr key={j}>
-            <th className="playerName">{multi() ? p.name : 'You'}</th>
+            <th className="playerName">
+              <span><Portrait hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}</span>
+            </th>
             {holes.map((v, i) => (
               <td key={i} className={p.scores[i] < v.par ? 'under' : p.scores[i] > v.par ? 'over' : ''}>
-                {p.scores[i] ?? (hi === i ? p.n || '–' : '–')}
+                {p.scores[i] ?? (hole === i ? p.n || '–' : '–')}
               </td>
             ))}
             <th>{strokes(p) || '–'}</th>
@@ -1563,7 +1615,7 @@ function TV() {
           </button>
           {multi() && !done && (
             <div className="turnBadge">
-              <b>{active + 1}</b>
+              <Portrait hat={players[active].hat} slot={active} />
               {players[active].name}
               <small>{flight ? 'In play' : 'Your turn'}</small>
             </div>
@@ -1769,12 +1821,23 @@ async function init() {
       liveBackswing += (phonePose - liveBackswing) * blend
       if (!phonePose && liveBackswing < 0.001) liveBackswing = 0
       previousFrame = t
-      if (
-        flight &&
-        t - flight.t >=
-          flight.duration + flight.windup + (flight.penalty === 'Water' ? 820 : flight.sink ? 400 : 260)
-      )
-        settle()
+      if (flight) {
+        const landed = t - flight.t - flight.duration - flight.windup
+        const pause = flight.penalty === 'Water' ? 1050 : flight.sink ? 900 : 720
+        if (landed >= pause) {
+          // Keep the shot busy until the old camera is fully hidden.
+          if (!reducedMotion.matches && !flight.fade) {
+            flight.fade = document.getElementById('root').animate(
+              { opacity: [1, 0] }, { duration: 300, easing: 'ease-in-out', fill: 'forwards' },
+            )
+          }
+          if (reducedMotion.matches || flight.fade.playState === 'finished') {
+            flight.fade?.cancel()
+            settle()
+            revealCourse()
+          }
+        }
+      }
       // The map, scout camera and dots all share one prediction. Recompute
       // only when power changes or refreshGuide invalidates the current line.
       const power = held && !training ? level : Math.min(1, target)
@@ -1804,6 +1867,7 @@ async function init() {
           over: n - h.par,
           reduced: reducedMotion.matches,
           hat: players[active].hat,
+          shirt: shirts[active],
           ace: done && n === 1,
           preview,
           flight,
