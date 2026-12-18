@@ -100,3 +100,7 @@ Each hole has original terrain and hazards. The following real holes informed sp
 - `src/foliage.js` draws needle, leaf and granite textures once. The trees and bushes use instanced, intersecting planes with alpha testing to leave gaps in the foliage.
 - `src/audio.js` uses Web Audio for the swing, contact, landing, ambience and score jingles. A made shot drops into the cup with a hollow rattle before the score jingle. Practice swings keep just the air sound. A faint breeze swells and fades beneath occasional bird calls. Each gust uses a different section of filtered noise. The original synthesized impacts draw on [Titleist’s acoustic design notes](https://mediacenter.titleist.com/en-US/239661-titleist-introduces-all-new-gt-driver-line/), the short crack described in the [GT2 review](https://pluggedingolf.com/titleist-gt2-driver-review/), the solid strike in the [T100 review](https://pluggedingolf.com/2025-titleist-t100-irons-review/) and the softer putter sound in the [Pro V1 comparison](https://pluggedingolf.com/titleist-pro-v1-and-pro-v1x-golf-ball-review/).
 - `npm test` checks motion recognition, the nine-hole route, club selection, hazards, wind, bounce, roll and putting. `npm run build` builds the production client. Restart the server after server changes. Refresh and pair again after a rebuild.
+
+## Production builds
+
+Cloudflare Workers Builds runs `npm run build` and `npx wrangler deploy` on pushes to `player-cards-and-pacing`. Each successful deployment updates https://golf.ysc.dev.
