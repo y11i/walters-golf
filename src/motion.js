@@ -134,6 +134,7 @@ export function sensor(send, curve) {
     send({ cancel: true })
   }
   const dwell = () => facingUp === null ? 0.055 : 0.10
+  const motionFloor = () => putting ? 0.4 : 0.55
   function stance() {
     if (back) return 'swing'
     if (facingUp === false) return 'tilt'
@@ -152,8 +153,8 @@ export function sensor(send, curve) {
   }
   function isBackswing(arc, t) {
     if (putting) return arc >= 2 && back.moving >= 0.08
-    const wrongWay = !glide?.active &&
-      previousForward && t - previousForward.at < 30000 &&
+    if (glide?.active) return arc >= 0.075 * degreesPerMetre && back.moving >= 0.1
+    const wrongWay = previousForward && t - previousForward.at < 30000 &&
       dot(previousForward.axis, back.turn) > 0.82 * arc
     return arc >= 4 && back.moving >= 0.076 && !wrongWay
   }
@@ -166,7 +167,7 @@ export function sensor(send, curve) {
     }
     const strength = norm(accel)
     if (!glide) {
-      if (strength < (putting ? 0.28 : 0.2)) return 0
+      if (strength < motionFloor()) return 0
       glide = { speed: accel.map(() => 0), position: accel.map(() => 0),
         velocity: 0, rest: 0, start: t, active: false }
     }
@@ -235,6 +236,12 @@ export function sensor(send, curve) {
     if (t < settleUntil) {
       quiet = accel && norm(accel) < 0.45 ? quiet + dt : 0
       if (quiet >= 0.25) settleUntil = 0
+      return
+    }
+    // The phone supplies zero rotation by design. Check linear acceleration
+    // before counting a quiet setup, including after the follow-through lock.
+    if (accel && !back && quiet < dwell() && norm(accel) >= motionFloor()) {
+      quiet = 0
       return
     }
     if (gyro && (glide?.active || (!stroke && (back ? norm(back.turn) < 2 : quiet >= dwell())))) {
@@ -315,7 +322,7 @@ export function sensor(send, curve) {
       if (back.rest > (putting ? 1.25 : glide?.active ? 1.15 : 0.85)) {
         if (!putting && lastPose) send({ missed: 'Paused too long at the top' })
         reset()
-        if (facingUp === null) quiet = 0.1
+        if (facingUp === null && !accel) quiet = 0.1
         return
       }
       const arc = norm(back.turn)
@@ -349,7 +356,7 @@ export function sensor(send, curve) {
         crossed: false,
         peak: 0,
         fall: t,
-        required: putting ? arc * 0.85 : Math.max(5.1, Math.min(36, arc * 0.55)),
+        required: putting ? arc * 0.85 : glide?.active ? arc * 0.55 : Math.max(5.1, Math.min(36, arc * 0.55)),
         moving: 0,
       }
     }
@@ -393,6 +400,9 @@ export function sensor(send, curve) {
     if (avg >= f.peak * 0.87) f.fall = t
     const returned = f.moving >= 0.065 && f.distance >= f.required && f.peak >= (glide?.active ? 24 : 34)
     if (!returned) {
+      // A stopped partial return must not carry its distance into the next swing.
+      if (glide?.active && f.moving >= 0.065 && f.distance < f.required &&
+          !v && t - f.fall > 65 && glide.velocity < 0.1) return reset()
       // A little recoil at the top can reverse twice. Resume tracking the
       // original arc without disarming or requiring a second quiet period.
       if (along < -24 || t - f.start > (glide?.active ? 680 : 390) || (!v && t - f.fall > 65)) {
