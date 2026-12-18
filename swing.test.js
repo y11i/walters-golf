@@ -61,11 +61,11 @@ test('phone power reaches the same safe boundary and overswing cap at different 
   }
 })
 
-test('a single draw sends a 110% shot up to 3 degrees either way and a 115% shot up to 6', () => {
+test('a single draw sends a 110% shot up to 4 degrees either way and a 115% shot up to 8', () => {
   for (const [p, limit] of [
-    [1.1, 3],
-    [1.15, 6],
-    [2, 6],
+    [1.1, 4],
+    [1.15, 8],
+    [2, 8],
   ]) {
     for (const sample of [0, 0.25, 0.5, 0.75, 1]) {
       let calls = 0

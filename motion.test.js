@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sensor, defaults, power, phonePower, controllerCurve, faceOffset, screenUp } from './src/motion.js'
+import { phoneSensor, sensor, defaults, power, phonePower, controllerCurve, faceOffset, screenUp } from './src/motion.js'
 function setup(ms = 16) {
   let t = 100,
     out = []
@@ -556,7 +556,7 @@ test('a thumb tap, low acceleration noise and a cancelled level takeaway cannot 
 
 test('woods share iron power and wedges favor length over speed', () => {
   const short = {peak: 851, swingArc: 34}
-  const long = {peak: 851, swingArc: 68}
+  const long = {peak: 851, swingArc: 136}
   for (let ci = 1; ci <= 8; ci++) assert.equal(phonePower(short, ci), phonePower(short, 0))
   for (const ci of [0, 9]) {
     assert.ok(phonePower(long, ci) > phonePower(short, ci))
@@ -567,7 +567,7 @@ test('woods share iron power and wedges favor length over speed', () => {
 })
 
 for (const ms of [8, 16, 20, 33]) {
-  test('level full swing with no rotation at ' + ms + 'ms', () => {
+  test('level half-metre swing with no rotation at ' + ms + 'ms', () => {
     for (const live of [false, true]) {
       const shots = []
       const s = sensor(o => { if (o.hit || o.practice) shots.push(o) }, controllerCurve)
@@ -587,7 +587,7 @@ for (const ms of [8, 16, 20, 33]) {
       move(0, 400)
       assert.equal(shots.length, 1)
       assert.ok(shots[0].levelSwing)
-      assert.ok(phonePower(shots[0], 0) > 0.55)
+      assert.ok(phonePower(shots[0], 0) > 0.4 && phonePower(shots[0], 0) < 0.65)
     }
   })
 }
@@ -603,4 +603,47 @@ test('putt tempo only nudges the extremes and respects the power cap', () => {
     assert.equal(at(9), base * 1.02)
   }
   assert.equal(phonePower({puttArc: 84, peak: 900}, 14), 1)
+})
+
+test('full travel requires 2.5 times the old level sweep or twice the rotational arc', () => {
+  const level = metres => ({levelSwing: true, peak: 3 * 85 / 0.6, swingArc: metres * 85 / 0.6})
+  for (const ci of [0, 1, 5, 10, 13]) {
+    assert.ok(phonePower(level(0.6), ci) < 0.8)
+    assert.ok(Math.abs(phonePower(level(1.5), ci) - 1) < 0.01)
+    assert.ok(phonePower({peak: 851, swingArc: 85}, ci) < 0.82)
+    assert.ok(Math.abs(phonePower({peak: 851, swingArc: 170}, ci) - 1) < 0.01)
+  }
+})
+
+test('phone practice and hits use travel alone, including on phones without rotation data', () => {
+  for (const putting of [false, true]) for (const armed of [false, true]) {
+    function replay(rotationRate, scale) {
+      const out = []
+      const s = phoneSensor(o => out.push(o))
+      s.setPutting(putting)
+      let t = 0
+      function move(x, count) {
+        for (let i = 0; i < count; i++)
+          s.sample({ acceleration: { x: x * scale, y: 0 }, rotationRate }, t += 10)
+      }
+      move(0, 40)
+      if (armed) s.press()
+      const a = putting ? 2 : 8
+      move(a, 25)
+      move(-a, 25)
+      move(0, 25)
+      move(-a, 25)
+      move(a, 25)
+      move(0, 40)
+      return out.filter(o => o.practice !== undefined || o.hit !== undefined)
+    }
+    const twist = {alpha: 420, beta: -250, gamma: 680}
+    assert.equal(replay(twist, 0).length, 0)
+    const [plain] = replay(null, 1)
+    const shots = replay(twist, 1)
+    assert.equal(shots.length, 1)
+    assert.ok(armed ? shots[0].hit > 0 : shots[0].practice > 0)
+    assert.equal(shots[0].twist, undefined)
+    assert.equal(phonePower(shots[0], putting ? 14 : 0), phonePower(plain, putting ? 14 : 0))
+  }
 })

@@ -40,7 +40,7 @@ for (const h of holes)
       const f = simulate(h, x, z, angle, ci, power)
       assert.equal(f.penalty, '')
       assert.ok(f.path.every((p) => p.toArray().every(Number.isFinite)))
-      assert.deepEqual(sample(f, 1), f.end)
+      assert.deepEqual(sample(f, 1), f.sink ? f.path.at(-1) : f.end)
       if (f.sink) {
         holed = true
         break
@@ -75,7 +75,7 @@ test('putting respects cup entry speed, ground friction, aim and duration', () =
   assert.ok(!putt(1).sink)
   assert.ok(!putt(0.3, 18).sink)
   assert.ok(putt(1).end.z < -7)
-  assert.ok(putt(0.3, -2).dur > 1350 && putt(0.3, -2).dur < 1500)
+  assert.ok(putt(0.3, -2).dur > 1650 && putt(0.3, -2).dur < 1800)
   assert.ok(putt(0.3).impacts.length === 0)
 })
 test('sand and rough reduce range, wedges retain more power from a bunker', () => {
@@ -118,9 +118,9 @@ test('all clubs produce finite paths and even a great drive can go out of bounds
 
 test('the sixth suggests a layup that stops safely short of the pond', () => {
   const h = holes[5],
-    { ci, angle } = caddie(h, 20, 271)
+    { ci, angle } = caddie(h, -60, 271)
   assert.ok(ci > 2 && ci < 10)
-  const f = simulate(h, 20, 271, angle, ci, 1)
+  const f = simulate(h, -60, 271, angle, ci, 1)
   assert.equal(f.penalty, '')
   assert.equal(lie(h, f.end.x, f.end.z), 'Fairway')
   assert.ok(f.end.z > 70 && f.end.z < 130)
@@ -323,10 +323,14 @@ test('the ball crosses a narrower lip and drops under gravity before the scoreca
   const lip = f.path[f.cupAt],
     time = eventTime(f, f.cupAt)
   assert.ok(lip.z > 0 && lip.z < cupRadius)
-  assert.ok(f.dur - time > 155 && f.dur - time < 185)
+  assert.ok(f.dur - time > 615 && f.dur - time < 635)
   assert.ok(sample(f, time / f.dur).distanceTo(lip) < 1e-8)
-  const mid = sample(f, (time / f.dur + 1) / 2)
-  assert.ok(mid.z > 0 && mid.z < lip.z && lip.y - mid.y > 0.03 && lip.y - mid.y < 0.05)
+  const mid = sample(f, (time + 85) / f.dur)
+  assert.ok(mid.z < lip.z && lip.y - mid.y > 0.03 && lip.y - mid.y < 0.05)
+  const drop = f.path.slice(f.cupAt)
+  assert.ok(drop.some((p, i) => i && p.y > drop[i - 1].y))
+  assert.deepEqual(sample(f, 1), drop.at(-1))
+  assert.ok(drop.every(p => Math.hypot(p.x, p.z) <= cupRadius))
   assert.ok(lip.y - f.end.y > 0.14)
   assert.equal(simulate(h, 0, 3, 3, putter, 0.3).cupAt, null)
 })
@@ -363,4 +367,45 @@ test('an easterly push stays on world +X from opposite sides of the pin', () => 
     assert.ok(drift.x > 0.04)
     assert.ok(Math.abs(drift.z) < 1e-8)
   }
+})
+
+test('gentle strokes get extra rollout without changing half or full power', () => {
+  assert.ok(puttYards(0.25) > 2.6 && puttYards(0.25) < 2.8)
+  for (let i = 1; i <= 100; i++) assert.ok(puttYards(i / 100) > puttYards((i - 1) / 100))
+})
+
+test('Glacier Run drives left to a playable elbow then turns right', () => {
+  const h = holes[5]
+  const tee = caddie(h, 0, h.length)
+  const drive = simulate(h, 0, h.length, tee.angle, tee.ci, 1)
+  const {x, z} = drive.end
+  assert.ok(x < -50 && tee.angle < -10)
+  assert.equal(lie(h, x, z), 'Fairway')
+  const next = caddie(h, x, z)
+  const layup = simulate(h, x, z, next.angle, next.ci, 1)
+  assert.ok(layup.dir > 0.2)
+  assert.equal(lie(h, layup.end.x, layup.end.z), 'Fairway')
+})
+
+test('Glacier Run shortcut rewards a controlled carry and penalizes short or wide drives', () => {
+  const h = holes[5]
+  const drive = (angle, power) => simulate(h, 0, h.length, angle, 0, power)
+  assert.equal(drive(-3, 1).penalty, 'Out')
+  assert.equal(drive(0, 1.1).penalty, 'Out')
+  const cut = drive(-3, 1.05)
+  assert.equal(cut.penalty, '')
+  assert.equal(lie(h, cut.end.x, cut.end.z), 'Fairway')
+  assert.ok(cut.end.z < 260)
+})
+
+test('firm center rolls drop with a driver, iron or putter, while glancing and hot shots run past', () => {
+  const h = { ...holes[1], wind: [0, 0], lakes: [], sand: [], contour: [0, 0, 0, 0, 0] }
+  for (const [ci, z, power] of [[0, 200, 0.976], [6, 120, 0.874], [putter, 3, 0.384]]) {
+    const f = simulate(h, 0, z, 0, ci, power)
+    assert.ok(f.sink && f.cupAt > f.rollAt)
+    const speed = f.path[f.cupAt].distanceTo(f.path[f.cupAt - 1]) * 120
+    assert.ok(speed > 1.87 && speed < 2.17)
+  }
+  for (const angle of [-2.4, 2.4]) assert.equal(simulate(h, 0, 3, angle, putter, 0.384).sink, false)
+  assert.equal(simulate(h, 0, 3, 0, putter, 0.45).sink, false)
 })
