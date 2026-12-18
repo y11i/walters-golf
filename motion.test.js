@@ -587,7 +587,7 @@ for (const ms of [8, 16, 20, 33]) {
       move(0, 400)
       assert.equal(shots.length, 1)
       assert.ok(shots[0].levelSwing)
-      assert.ok(phonePower(shots[0], 0) > 0.4 && phonePower(shots[0], 0) < 0.65)
+      assert.ok(phonePower(shots[0], 0) > 0.62 && phonePower(shots[0], 0) < 0.8)
     }
   })
 }
@@ -605,11 +605,11 @@ test('putt tempo only nudges the extremes and respects the power cap', () => {
   assert.equal(phonePower({puttArc: 84, peak: 900}, 14), 1)
 })
 
-test('full travel requires 2.5 times the old level sweep or twice the rotational arc', () => {
-  const level = metres => ({levelSwing: true, peak: 3 * 85 / 0.6, swingArc: metres * 85 / 0.6})
+test('controlled travel reaches full power while a fast flick stays short', () => {
+  const level = metres => ({levelSwing: true, peak: 2.2 * 85 / 0.6, swingArc: metres * 85 / 0.6})
   for (const ci of [0, 1, 5, 10, 13]) {
-    assert.ok(phonePower(level(0.6), ci) < 0.8)
-    assert.ok(Math.abs(phonePower(level(1.5), ci) - 1) < 0.01)
+    assert.ok(phonePower(level(0.15), ci) < 0.5)
+    assert.ok(Math.abs(phonePower(level(0.85), ci) - 1) < 0.01)
     assert.ok(phonePower({peak: 851, swingArc: 85}, ci) < 0.82)
     assert.ok(Math.abs(phonePower({peak: 851, swingArc: 170}, ci) - 1) < 0.01)
   }
@@ -732,4 +732,74 @@ test('tilting the charging port downward and back in place does not raise or str
     s.sample({ acceleration: { x: 0, y: 0, z: 0 } }, i * 10)
   }
   assert.ok(!events.some(o => o.hit || o.practice || o.backswing))
+})
+
+test('a practice takeaway distinguishes a forward start and recoil from a real shot', () => {
+  for (const side of [-1, 1]) {
+    const events = []
+    const s = phoneSensor(o => events.push(o))
+    let t = 0
+    function move(x, n) {
+      for (let i = 0; i < n; i++)
+        s.sample({ acceleration: { x: side * x, y: 0, z: 0 } }, t += 10)
+    }
+    function sweep(sign) {
+      move(8 * sign, 25)
+      move(-8 * sign, 25)
+      move(0, 10)
+      move(-12 * sign, 21)
+      move(12 * sign, 21)
+      move(0, 80)
+    }
+    move(0, 40)
+    sweep(1)
+    assert.equal(events.filter(o => o.practice).length, 1)
+    events.length = 0
+    s.press()
+    sweep(-1)
+    assert.ok(!events.some(o => o.hit || o.backswing))
+    sweep(1)
+    assert.equal(events.filter(o => o.hit).length, 1)
+  }
+})
+
+test('a return passing beside address continues forward through the follow-through', () => {
+  const events = []
+  const s = phoneSensor(o => events.push(o))
+  let t = 0
+  function move(x, y, n) {
+    for (let i = 0; i < n; i++)
+      s.sample({ acceleration: { x, y, z: 0 } }, t += 10)
+  }
+  move(0, 0, 40)
+  s.press()
+  move(6, 0, 15)
+  move(-6, 0, 15)
+  move(0, 0, 20)
+  move(-20, 20, 16)
+  move(20, -20, 16)
+  assert.equal(events.filter(o => o.hit).length, 1)
+})
+
+test('first gentle sweep can start on touch and turn directly into an angled return', () => {
+  for (const side of [-1, 1]) for (const hz of [30, 60, 100]) {
+    const shots = []
+    const s = phoneSensor(o => { if (o.hit) shots.push(o) })
+    let t = 0
+    function move(a, lateral, seconds) {
+      for (let i = 0; i < Math.round(seconds * hz); i++)
+        s.sample({ acceleration: { x: side * a, y: lateral, z: 0 } }, t += 1000 / hz)
+    }
+    move(0, 0, 0.3)
+    s.press()
+    move(2, 0, 0.3)
+    move(-2, 0, 0.3)
+    assert.ok(s.pose > 0)
+    assert.equal(shots.length, 0)
+    move(-2, 1, 0.3)
+    move(2, -1, 0.3)
+    move(0, 0, 0.3)
+    assert.equal(shots.length, 1)
+    assert.ok(phonePower(shots[0], 0) < 0.35)
+  }
 })

@@ -72,7 +72,7 @@ Tap **View** to scout. Changing clubs, aiming and practicing keep the camera the
 
 **Putting** uses roughly 1 metre of backswing for full power. A very slow or fast return adjusts power by up to 2%. Contact registers at 85% of the return. Practice shows estimated distance after the swing.
 
-**Full swings** use 1.5 m of estimated backswing and 3 m/s of forward speed as full-scale references. Drivers, woods and irons use 60% speed and 40% length. Wedges and chips reverse those weights. Each component caps at 115%. Overswing spread still applies.
+**Full swings** use 0.85 m of estimated backswing and 2.2 m/s of forward speed as full-scale references. Drivers, woods and irons use 65% length and 35% speed. Wedges and chips use 75% length and 25% speed. Each component caps at 115%. Overswing spread still applies.
 
 ## Course notes
 
