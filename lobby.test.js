@@ -98,3 +98,19 @@ test('the lobby survives its creator leaving and offline seats can be removed', 
   b.input({ type: 'start' })
   assert.equal(b.state.game.players.length, 2)
 })
+
+test('manual distance follows aim across screens and clears after a swing', () => {
+  const lobby = new Lobby()
+  const host = new Client(lobby, true)
+  const guest = new Client(lobby)
+  host.input({ type: 'start' })
+  const { revision, game } = host.state
+  const { ci, angle } = game.players[0]
+  const aim = manualPower => host.input({ type: 'aim', revision, ci, angle, manualPower })
+  aim(1.5)
+  assert.equal(guest.state.game.players[0].manualPower, null)
+  aim(0.72)
+  assert.equal(guest.state.game.players[0].manualPower, 0.72)
+  host.swing()
+  assert.equal(guest.state.game.players[0].manualPower, null)
+})

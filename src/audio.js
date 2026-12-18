@@ -80,7 +80,7 @@ export function unlock() {
   }
   ctx = new AudioContext()
   master = ctx.createGain()
-  master.gain.value = muted ? 0 : 0.68
+  master.gain.value = muted ? 0 : 0.9
   master.connect(ctx.destination)
   noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
   const data = noise.getChannelData(0)
@@ -92,7 +92,7 @@ export function toggleSound() {
   unlock()
   muted = !muted
   localStorage.waltersMuted = muted ? '1' : '0'
-  if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.68, ctx.currentTime, 0.015)
+  if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.015)
 }
 function envelope(src, d, v, wait, attack = 0.003, out = src) {
   const start = ctx.currentTime + wait,
@@ -151,7 +151,7 @@ export function swingSound(ci, p, shot, windup = contactMs) {
   rush(
     putt ? 200 : 280,
     putt ? 0.26 : 0.39,
-    putt ? 0.024 : 0.11 + 0.2 * strength,
+    putt ? 0.032 : 0.15 + 0.27 * strength,
     (0.095 * windup) / contactMs,
     (0.207 * windup) / contactMs,
     putt ? 410 : 1420,
@@ -159,7 +159,7 @@ export function swingSound(ci, p, shot, windup = contactMs) {
   if (!shot) return
   const impact = Math.max(0, windup - (performance.now() - shot.t)) / 1000
   const contactAt = ctx.currentTime + impact
-  const volume = putt ? 0.56 : type === 'wood' ? 0.82 : 0.77
+  const volume = putt ? 0.64 : type === 'wood' ? 0.9 : 0.86
   const pitch = (putt ? 0.94 : ci === 0 ? 0.96 : ci >= 9 ? 1.1 : 1) * (0.9 + 0.1 * strength)
   playSample(type, contactAt, volume * (0.31 + 0.69 * strength), pitch)
   // Short, pitched clicks with a brighter overtone every 50 yards.
@@ -219,12 +219,12 @@ export function practiceSound(ci, p, windup = contactMs) {
   rush(
     putt ? 180 : 250,
     putt ? 0.2 : 0.32,
-    putt ? 0.018 : 0.055 + 0.1 * strength,
+    putt ? 0.026 : 0.09 + 0.16 * strength,
     (0.11 * windup) / contactMs,
     (0.18 * windup) / contactMs,
     putt ? 330 : 1180,
   )
-  note(putt ? 280 : 190, 0.12, putt ? 0.012 : 0.018, 0.16)
+  note(putt ? 280 : 190, 0.12, putt ? 0.018 : 0.03, 0.16)
 }
 // Slightly detuned groups swell in pitch on a close approach and fall on a miss.
 function crowd(wait,d,from,to) {

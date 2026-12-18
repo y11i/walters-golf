@@ -133,6 +133,8 @@ export class Lobby {
       ) {
         p.angle = m.angle
         p.ci = m.ci
+        p.manualPower = m.type === 'aim' && Number.isFinite(m.manualPower) && m.manualPower >= 0.005 && m.manualPower <= 1
+          ? m.manualPower : null
         if (m.type === 'swing' && Number.isFinite(m.power) && m.power >= 0.002) {
           const shot = { phone: m.phone === true, ...resolveSwing(m.power, p.ci), angle: p.angle, ci: p.ci }
           const f = simulate(this.h, p.x, p.z, p.angle + shot.miss, p.ci, shot.power, true, g.wind)

@@ -1463,3 +1463,43 @@ table {background: var(--paper); color: var(--ink)}
   .setup .onlineSeat {grid-template-columns:25px minmax(0,1fr) 80px 26px;gap:4px}
   .onlineSeat button {font-size:14px}
 }
+
+.lobbyOptions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-width: 380px;
+  margin: 20px auto 24px;
+}
+.lobbyOptions > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  color: #cee5ef;
+}
+.lobbyOptions > span::before, .lobbyOptions > span::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #ffffff40;
+}
+.lobbyOptions form { flex-wrap: nowrap; gap: 12px; align-items: stretch }
+.lobbyOptions input { flex: 1; min-width: 0; border-radius: 0; letter-spacing: .08em }
+.lobbyOptions button { margin: 0; min-height: 46px }
+.distanceDial { align-items: center; justify-content: safe center; overflow-y: auto }
+.distanceDial strong { color: var(--gold); font-size: 36px }
+.distanceDial > button { width: 120px; padding: 8px }
+.distanceDial nav { width: min(100%, 360px) }
+.roller {
+  touch-action: none;
+  width: 150px;
+  height: clamp(96px, 25dvh, 240px);
+  flex: none;
+  border: 2px solid var(--paper);
+  background: repeating-linear-gradient(to bottom, #386060 0 2px, #10373a 2px 12px);
+  box-shadow: inset 0 32px 32px -12px #00191c, inset 0 -32px 32px -12px #00191c;
+  display: grid;
+  align-items: center;
+}
+.roller::after { content: ""; height: 4px; background: var(--gold) }

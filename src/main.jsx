@@ -75,6 +75,7 @@ let loadError = false,
   introStart = null,
   flyovers = localStorage.waltersFlyovers !== 'off',
   screen = {},
+  manualPower = null,
   target = 0,
   preview = null,
   ready = false,
@@ -111,7 +112,7 @@ function takeTurn(index) {
   liveBackswing = lastLive = 0
   swingAt = -5000
   token = ''
-  select()
+  select(online ? players[index].manualPower : null)
 }
 function update() {
   if (phone) return
@@ -141,6 +142,9 @@ function update() {
       busy: !!flight || !!panel || !myTurn(),
       hole: hi + 1,
       cap: cap(),
+      guidePower: sweetSpot(),
+      carry: preview?.power === sweetSpot() ? preview.carry : undefined,
+      manual: manualPower !== null,
       lie: surface(),
       green: surface() === 'Green',
       last: hi === 8,
@@ -153,17 +157,18 @@ function msg(t, ms = 2000) {
   until = performance.now() + ms
 }
 function save() {
-  if (online) return online.send('aim', { ci, angle })
+  if (online) return online.send('aim', { ci, angle, manualPower })
   players[active] = snapshot()
   localStorage.waltersAlpine = JSON.stringify({ hi, wind, players, active, pin: [h.pinX, h.pinZ] })
 }
 function refreshGuide() {
   // A previous rehearsal's distance or hazard no longer applies after aiming or changing clubs.
   if (notice.startsWith('Practice')) until = 0
-  preview = null
-  target = targetPower(h, x, z, angle, ci)
+  target = manualPower ?? targetPower(h, x, z, angle, ci)
+  preview = shotGuide(h, x, z, angle, ci, sweetSpot())
 }
-function select() {
+function select(power = null) {
+  manualPower = power
   level = 0
   mark = null
   refreshGuide()
@@ -312,7 +317,15 @@ function change(k, choice) {
     return
   }
   if (!myTurn()) return
-  if (k === 'pickClub') {
+  if (k === 'distance') {
+    if (!Number.isFinite(choice) || !choice) return
+    const step = isPutt(ci) ? 0.005 : 0.01
+    const power = clamp(sweetSpot() + choice * step, step, 1)
+    if (power === target) return
+    select(power)
+  } else if (k === 'autoDistance') {
+    select()
+  } else if (k === 'pickClub') {
     if (!bag(surface()).includes(choice) || choice === ci) return
     ci = choice
     select()
@@ -598,7 +611,7 @@ function receive(link, o, now) {
     if (!flight && !held) level = mark ?? 0
   }
   if (o.action !== undefined && !armed) {
-    change(o.action, o.ci)
+    change(o.action, o.action === 'distance' ? o.steps : o.ci)
     return
   }
   if (o.speed !== undefined) {
@@ -687,6 +700,42 @@ function ClubChoices({ lie, selected, onPick }) {
     </div>
   )
 }
+function DistanceDial({ s, close }) {
+  const drag = React.useRef(null)
+  const adjust = (steps) => send({ action: 'distance', steps })
+  return (
+    <section className="remote phoneBag distanceDial">
+      <h2>Distance</h2>
+      <p>{clubs[s.ci][0]} · {yd(s.d)} to pin</p>
+      <strong>{isPutt(s.ci) ? yd(puttYards(s.guidePower)) + ' flat' :
+        s.carry != null ? yd(s.carry) + ' carry' : percent(s.guidePower) + '%'}</strong>
+      <small>{s.manual ? 'Manual' : 'Auto'} · {+(100 * s.guidePower).toFixed(1)}% power</small>
+      <button aria-label="Increase distance" onClick={() => adjust(1)}>＋</button>
+      <div className="roller" style={{backgroundPositionY: -s.guidePower * 600}}
+        onPointerDown={e => {
+          if (!e.isPrimary) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = e.clientY
+        }}
+        onPointerMove={e => {
+          if (drag.current === null || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+          const steps = Math.trunc((drag.current - e.clientY) / 6)
+          if (steps) {
+            drag.current -= steps * 6
+            adjust(steps)
+          }
+        }}
+        onLostPointerCapture={() => { drag.current = null }}
+      />
+      <button aria-label="Decrease distance" onClick={() => adjust(-1)}>−</button>
+      <p>Swipe up for longer, down for shorter</p>
+      <nav>
+        <button onClick={() => send({ action: 'autoDistance' })}>Auto</button>
+        <button className="gold" onClick={close}>Done</button>
+      </nav>
+    </section>
+  )
+}
 function Phone() {
   const s = remoteState,
     { linked } = seat()
@@ -733,6 +782,7 @@ function Phone() {
       pickingClub = false
       draw()
     }
+    if (pickingClub === 'distance') return <DistanceDial s={s} close={closeBag} />
     return (
       <section className="remote phoneBag">
         <h2>Pick a club</h2>
@@ -900,6 +950,12 @@ function Phone() {
           </nav>
           <nav>
             <button onClick={() => send({ action: 'camera' })}>View</button>
+            <button disabled={!linked || s.busy || s.done || !!status || s.guidePower == null}
+              onClick={() => {
+                release()
+                pickingClub = 'distance'
+                draw()
+              }}>Distance</button>
             {(!s.name || s.presentation || s.done) && (
               <button
                 onClick={() =>
@@ -1186,10 +1242,10 @@ function applyGame({ game, revision, seats }, landed = false) {
     }
   } else if (!myTurn()) {
     const p = game.players[active]
-    if (ci !== p.ci || angle !== p.angle) {
+    if (ci !== p.ci || angle !== p.angle || manualPower !== (p.manualPower ?? null)) {
       ci = p.ci
       angle = p.angle
-      select()
+      select(p.manualPower)
     }
   }
   update()
@@ -1198,7 +1254,8 @@ function LobbyOptions() {
   const [code, setCode] = React.useState('')
   return (
     <div className="lobbyOptions">
-      <button onClick={() => connectLobby()}>Create lobby</button>
+      <button className="gold" onClick={() => connectLobby()}>Create lobby</button>
+      <span>or join with a code</span>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -1657,7 +1714,7 @@ function Menu() {
                 : ' The meter speeds up as it fills. The dots and pointer assume calm air, so adjust for wind. A red meter means you risk a miss left or right.'}
             </div>
             <div className="instructions">
-              ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
+              Scroll for distance · R for auto · ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
             </div>
             <div className="actions">
               <button onClick={() => openPanel('title')}>{online ? 'Leave round' : 'Title screen'}</button>
@@ -2223,12 +2280,26 @@ async function init() {
     }
     requestAnimationFrame(tick)
     addEventListener('pointerdown', unlock, { once: true })
+    let remainder = 0, lastWheel = -Infinity
+    addEventListener('wheel', e => {
+      if (panel || flight || done || held || armed || !ready || !myTurn() || e.ctrlKey || !e.deltaY) return
+      e.preventDefault()
+      if (e.timeStamp - lastWheel > 180 || remainder * e.deltaY > 0) remainder = 0
+      lastWheel = e.timeStamp
+      remainder -= e.deltaY * (e.deltaMode ? 16 : 1)
+      const steps = Math.trunc(remainder / 24)
+      if (steps) {
+        remainder %= 24
+        change('distance', clamp(steps, -5, 5))
+      }
+    }, { passive: false })
     onkeydown = (e) => {
       unlock()
       if (panel === 'setup') {
         if (e.key === 'Escape') cancelSetup()
         return
       }
+      if (e.code === 'KeyR' && !e.repeat) change('autoDistance')
       if (e.code === 'KeyM' && !e.repeat) toggleSound()
       if (panel === 'title' || panel === 'intro') {
         if (!ready || (e.target instanceof HTMLButtonElement && e.key !== 'Escape')) return
