@@ -16,7 +16,7 @@ for (const live of [false, true]) {
   test('Classic holds a full backswing for ten seconds before ' + (live ? 'contact' : 'practice'), () => {
     const events = []
     const s = phoneSensor(o => events.push(o))
-    s.setClassic(true)
+    s.setClub(0)
     let t = 0
     function move(x, ms) {
       for (let i = 0; i < ms; i += 10) {
@@ -45,7 +45,7 @@ for (const live of [false, true]) {
   test('Classic ignores the return to rest after ' + (live ? 'a shot' : 'practice') + ' and rearms', () => {
     const events = []
     const s = phoneSensor(o => events.push(o))
-    s.setClassic(true)
+    s.setClub(0)
     let t = 0
     function move(x, ms) {
       for (let i = 0; i < ms; i += 10)
@@ -82,7 +82,7 @@ test('Classic repeats rehearsals immediately after returning, then takes a live 
   const events = []
   let t = 0
   const s = phoneSensor(o => events.push({ ...o, t }))
-  s.setClassic(true)
+  s.setClub(0)
   function move(x, ms) {
     for (let i = 0; i < ms; i += 10)
       s.sample({ acceleration: { x, y: 0, z: 0 } }, t += 10)

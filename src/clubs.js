@@ -23,7 +23,7 @@ export const chip = 13
 export const isWedge = ci => ci >= 9 && ci < chip
 export const putter = 14
 export const isPutt = (ci) => ci === putter
-export const usesPuttStroke = (ci, classic) => isPutt(ci) || (classic && ci === chip)
+export const usesPuttStroke = ci => isPutt(ci) || ci === chip
 // Power controls initial speed. At constant rolling resistance the stopping
 // distance is proportional to speed squared, giving touch near the cup.
 export const puttYards = (power) => clubs[putter][1] * power ** 2 * (1 + 0.22 * Math.max(0, 1 - 4 * power ** 2) ** 2)
