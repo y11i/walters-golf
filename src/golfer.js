@@ -1,3 +1,4 @@
+import { blondeHair } from './hair'
 import { equipmentMaterial, texture, wardrobe } from './materials'
 import { wardrobeHats } from './hats'
 import * as T from 'three'
@@ -131,7 +132,22 @@ export function golfer(scene, ballMaterial) {
   animate.shirt = (color) => {
     for (const part of [polo, hand, freeHand]) part.material.color.set(color)
   }
-  animate.hat = wardrobeHats(head)
+  const selectHat = wardrobeHats(head)
+  const styles = new Map()
+  let hair
+  animate.hat = (index, ali) => {
+    selectHat(index)
+    if (hair) hair.visible = false
+    if (!ali) return
+    const hatted = Boolean(index)
+    if (!styles.has(hatted)) {
+      const style = blondeHair(hatted)
+      styles.set(hatted, style)
+      head.add(style)
+    }
+    hair = styles.get(hatted)
+    hair.visible = true
+  }
   animate.body = body
   return animate
 }

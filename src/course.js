@@ -200,7 +200,7 @@ export async function course(el) {
       a = bearing + angle * rad
     const age = t - s.swingAt
     const impact = age - (s.releasedFrom === null ? contactMs : phoneContactMs)
-    player.hat(s.hat)
+    player.hat(s.hat, s.ali)
     player.shirt(s.shirt)
     // Practice alongside the ball, perpendicular to the shot at every bearing.
     player.body.position.set(x, ground + 0.012, z)

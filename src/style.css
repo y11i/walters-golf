@@ -1039,14 +1039,12 @@ nav {
   clip-path: polygon(0 0,33% 0,33% 16%,66% 16%,66% 33%,100% 33%,100% 67%,66% 67%,66% 84%,33% 84%,33% 100%,0 100%);
   visibility: hidden;
 }
-.roundOptions:not(:has(:is(:hover, :focus-visible).group)) .teeOff:first-child,
 .teeOff:is(:hover, :focus-visible) {
   background: var(--gold);
   color: var(--ink);
   text-shadow: none;
   box-shadow: 0 0 0 3px var(--ink), 4px 6px var(--ink);
 }
-.roundOptions:not(:has(:is(:hover, :focus-visible).group)) .teeOff:first-child::before,
 .teeOff:is(:hover, :focus-visible)::before {
   visibility: visible;
 }

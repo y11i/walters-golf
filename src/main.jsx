@@ -1536,12 +1536,23 @@ function Setup() {
     </div>
   )
 }
-function Portrait({ hat, slot }) {
+function isAli(name) {
+  return name?.trim().toLowerCase() === 'ali'
+}
+
+function Portrait({ hat, slot, name }) {
   return (
     <svg className="portrait" viewBox="0 0 48 52" aria-hidden="true">
       <path fill={shirts[slot]} d="M3 52Q4 35 24 35T45 52Z" />
       <circle cx="24" cy="26" r="15" fill="white" stroke="#678996" />
       <path stroke="#c0d5db" strokeWidth="3" strokeLinecap="round" d="M15 27h0m4 5h0m6 3h0m6-3h0m4-5h0m-11 0h0" />
+      {isAli(name) && [false, true].map((mirror) => (
+        <g key={String(mirror)} transform={mirror ? 'translate(48 0) scale(-1 1)' : undefined}>
+          <path fill="#aa8954" d={`M${mirror ? 21 : 27} 10C8 7 4 20 6 30S1 42 9 50L9 45Q12 50 16 49C9 37 18 35 12 24Q21 21 ${mirror ? 21 : 27} 15Z`} />
+          <path fill="none" stroke="#694729" strokeOpacity="0.45" strokeWidth="2" d="M14 14Q4 20 7 32M10 27Q12 32 9 44" />
+          <path fill="none" stroke="#ffe3a0" strokeOpacity="0.52" strokeWidth="2" d="M22 12Q6 14 8 28T7 43M11 22C9 29 15 31 11 41" />
+        </g>
+      ))}
       {hat === 1 && <g fill="#122856">
         <path d="M8 21Q9 6 24 6T40 21Z" />
         <path fill="#ffcd37" d="M8 19H40L45 23H10Z" />
@@ -1595,7 +1606,7 @@ function Card({ roster = players, hole = hi }) {
         {roster.map((p, j) => (
           <tr key={j}>
             <th className="playerName">
-              <span><Portrait hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}
+              <span><Portrait name={p.name} hat={p.hat} slot={j} />{roster.length > 1 ? p.name : 'You'}
                 {p.inputs?.some((shots) => shots?.includes('keyboard')) && <KeyboardBadge label="Keyboard used this round" />}
               </span>
             </th>
@@ -2097,7 +2108,7 @@ function TV() {
           </button>
           {multi() && !done && (
             <div className="turnBadge">
-              <Portrait hat={players[active].hat} slot={active} />
+              <Portrait name={players[active].name} hat={players[active].hat} slot={active} />
               {players[active].name}
               <small>{flight ? 'In play' : myTurn() ? 'Your turn' : 'Remote turn'}</small>
             </div>
@@ -2347,6 +2358,7 @@ async function init() {
           over: n - h.par,
           reduced: reducedMotion.matches,
           hat: players[active].hat,
+          ali: isAli(players[active].name),
           shirt: shirts[active],
           ace: done && n === 1,
           preview,
