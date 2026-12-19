@@ -503,6 +503,7 @@ function end(cancel = false) {
 let token = '',
   lastSignal = 0,
   speed = 0,
+  angularSpeed = false,
   debug = false,
   enabled = false,
   err = '',
@@ -520,8 +521,9 @@ let motionRecording = null,
   motionLabel = 'normal'
 function startMotionRecording() {
   capturedSamples = 0
+  motionLabel = 'normal'
   motionDebugger.start()
-  if (captureMotion) {
+  if (captureMotion || import.meta.env.VITE_CAPTURE_MOTION === 'manual') {
     captureTimer = setInterval(() => saveMotionChunk(false), 3000)
     captureDeadline = setTimeout(finishMotionRecording, 120000)
   }
@@ -574,6 +576,7 @@ const controller = phoneSensor((o) => {
   if (o.retry) result = 'Return too far off line · Try again'
   if (o.missed) result = o.missed + ' · Try again'
   if (o.speed !== undefined) {
+    angularSpeed = !!o.angular
     speed = o.speed
     lastLive = performance.now()
   }
@@ -657,6 +660,7 @@ function receive(link, o, now) {
     return
   }
   if (o.speed !== undefined) {
+    angularSpeed = !!o.angular
     speed = o.speed
     lastLive = now
   }
@@ -916,14 +920,14 @@ function Phone() {
         {err ||
           (enabled
             ? isPutt(s.ci)
-              ? 'Start screen up. Hold the pad and sweep back and through smoothly. A longer backswing rolls farther.'
+              ? 'Start screen up. Use a short backswing and a smooth return for a gentle putt.'
               : usesPuttStroke(s.ci)
-                ? 'Chip like a putt. Sweep back and through gently. A longer backswing sends the ball farther.'
+                ? 'For a short chip, take the club back a little and swing through gently.'
                 : 'Start screen up. Swing back naturally and hold the pad through impact.'
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
-      {(import.meta.env.DEV || captureMotion) && enabled && (
+      {(import.meta.env.DEV || captureMotion || import.meta.env.VITE_CAPTURE_MOTION === 'manual') && enabled && (
         <div className="motionRecorder">
           <strong>Motion debugger</strong>
           <div className="motionLabels">
@@ -1796,7 +1800,7 @@ function Menu() {
               {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
             </p>
             <div className="instructions">
-              Keep the phone level. Make one smooth sweep back and through. Take the club farther back for more power. Practice freely or hold the pad to shoot. Practice estimates assume calm air. The dotted line shows calm-air flight or the first few feet of a putt. Hold P to practice or Space to shoot, then release.
+              Start screen up. Swing back and through smoothly. Use a short backswing for touch and a quicker return for power. Practice freely or hold the pad to shoot. Practice estimates assume calm air. The dotted line shows calm-air flight or the first few feet of a putt. Hold P to practice or Space to shoot, then release.
             </div>
             <div className="instructions">
               Scroll for distance · R for auto · ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
@@ -1813,7 +1817,7 @@ function Menu() {
               {debug
                 ? linked
                   ? lastLive && performance.now() - lastLive < 1500
-                    ? speed + ' m/s · ' + latency + ' ms'
+                    ? speed + (angularSpeed ? ' °/s · ' : ' m/s · ') + latency + ' ms'
                     : 'No motion samples'
                   : 'No phone linked'
                 : 'Motion stats'}

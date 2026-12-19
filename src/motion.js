@@ -1,6 +1,7 @@
+import { phoneStroke } from './phoneStroke.js'
 import { movingSweep } from './sweep.js'
 import { Euler, Vector3 } from 'three'
-import { usesPuttStroke, isPutt, isWedge } from './clubs.js'
+import { usesPuttStroke, isPutt, isWedge, putter } from './clubs.js'
 import { followThrough } from './followThrough.js'
 import { returnArc } from './returnArc.js'
 import { fullPuttDegrees, maxBackswingDegrees, maxPower } from './swing.js'
@@ -73,9 +74,44 @@ export function faceOffset(twist) {
   return Math.sign(twist) * Math.min(4, Math.max(0, Math.abs(twist) - 5) * 0.2)
 }
 const median = (a, b, c) => a + b + c - Math.max(a, b, c) - Math.min(a, b, c)
-// The phone uses only gravity-free travel. Never switch input sources mid-shot.
-// Keep the packet scale stable for the paired display and older saved clients.
+// Prefer rotation when the handset supplies a changing gyro signal.
+// All-zero and missing rotation data are common on older browsers.
+// Only one detector receives a sample, and a held shot never changes inputs.
 export function phoneSensor(send) {
+  let active = travelSensor(send)
+  let rotation = false, pressed = false, previousRate, club = 0
+  return {
+    press() { pressed = true; active.press() },
+    lift() { active.lift(); pressed = false },
+    cancel() { active.cancel(); pressed = false },
+    stance: () => active.stance(),
+    get pose() { return active.pose },
+    setClub(ci) {
+      club = ci
+      active.setClub(ci)
+    },
+    setPutting(value) {
+      club = value ? putter : 0
+      if (rotation) active.setClub(club)
+      else active.setPutting(value)
+    },
+    orient(data) { if (!rotation) active.orient(data) },
+    sample(event, t) {
+      const rate = event.rotationRate?.gamma
+      if (!rotation && !pressed && Number.isFinite(rate)) {
+        if (previousRate != null && rate !== previousRate && !active.pose && active.stance() !== 'return') {
+          rotation = true
+          active = phoneStroke(send)
+          active.setClub(club)
+        }
+        previousRate = rate
+      }
+      return active.sample(event, t)
+    },
+  }
+}
+
+function travelSensor(send) {
   const detector = sensor(send, controllerCurve)
   const frame = new Euler(0, 0, 0, 'ZXY')
   const acceleration = new Vector3()
@@ -287,8 +323,8 @@ export function sensor(send, curve) {
     for (let i = 0; i < accel.length; i++) g.speed[i] += accel[i] * dt
     // Low acceleration alone can mean steady travel. Zero only small
     // residual velocity at a pause, or a prolonged sensor plateau.
-    // Freeze the travel estimate at a held top. Keep the measured
-    // displacement indefinitely, but never integrate residual velocity.
+    // Freeze the travel estimate at a held top. Never integrate
+    // residual velocity while the hand is stationary.
     if (!stroke && g.rest >= 0.07 && (norm(g.speed) < 0.45 || g.rest > 0.48)) {
       // The thumb press can give the phone a short impulse without a
       // corresponding stop. Do not treat the next takeaway as its return.
@@ -301,6 +337,7 @@ export function sensor(send, curve) {
       sweep = null
       sweepPose = 0
       g.held = true
+      g.heldAt = t
       g.speed.fill(0)
       g.velocity = 0
       return 0
@@ -326,6 +363,13 @@ export function sensor(send, curve) {
     return (norm(g.position) - before) / dt * scale
   }
   function sample(raw, t, hasGyro = true, up = null, acceleration = null, spin = Infinity, tilt = null) {
+    // Bound an unfinished travel estimate even if it keeps broadcasting
+    // a saturated pose. A fresh takeaway must start from zero velocity.
+    if (glide?.active && (t - glide.start > 3600 || (glide.held && t - glide.heldAt > 1450))) {
+      sweep = null
+      reset()
+      quiet = dwell()
+    }
     if (tilt && !arm && trackSweep) {
       tilts.push({ t, tilt })
       while (tilts.length && tilts[0].t < t - 220) tilts.shift()

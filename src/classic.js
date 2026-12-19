@@ -3,6 +3,7 @@ import { fullPuttDegrees } from './swing.js'
 import { degreesPerMetre, shortWedgeMetres, fullSweep, regularSwingFraction, phonePower, puttPower } from './motion.js'
 
 export function classicPower(motion, ci) {
+  if (Number.isFinite(motion.strokePower)) return motion.strokePower
   const { swingArc, peak, puttArc } = motion
   if (ci === chip && Number.isFinite(puttArc)) return puttPower(puttArc, peak)
   const power = phonePower(motion, ci)

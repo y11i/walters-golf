@@ -15,7 +15,7 @@ test('Full swings use the previous length-weighted power curve', () => {
 })
 
 for (const live of [false, true]) {
-  test('Classic holds a full backswing for ten seconds before ' + (live ? 'contact' : 'practice'), () => {
+  test('A stale travel estimate expires before the next ' + (live ? 'contact' : 'practice'), () => {
     const events = []
     const s = phoneSensor(o => events.push(o))
     s.setClub(0)
@@ -31,6 +31,10 @@ for (const live of [false, true]) {
     move(-16, 250)
     assert.equal(s.pose, 85)
     move(0, 10000)
+    assert.equal(s.pose, 0)
+    assert.equal(s.stance(), 'ready')
+    move(16, 250)
+    move(-16, 250)
     assert.equal(s.pose, 85)
     assert.ok(!events.some(o => o.missed || o.hit || o.practice))
     move(-16, 250)
@@ -243,7 +247,7 @@ for (const live of [false, true]) {
     const { phone, events, move, sweep } = classicPhone(0)
     if (live) phone.press()
     sweep(80, 1000)
-    move(0, 5000)
+    move(0, 1000)
     assert.ok(phone.pose > 70)
     assert.ok(!events.some(o => o.hit || o.practice || o.missed))
     sweep(-80, 250)

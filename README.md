@@ -73,17 +73,15 @@ To turn the route off, run
 
     /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --https=8443 off
 
-With Tailscale connected on both devices, select the phone icon on the laptop. Scan the QR code, open in Safari and tap Enable motion. Use a clear space and a secure grip. Take your golf stance with the screen facing up and rear camera toward the ground. Hold still until Ready. With orientation data the phone allows up to 50° of tilt and checks for 100 ms of stillness before the backswing. You can tilt freely once the swing starts. Without orientation data the controller uses stillness alone. Swing with your thumb off to practice. The golfer plays the full animation once the swing registers. Hold the pad with your right thumb from rest through your backswing and forward swing to shoot. Lift during the backswing to cancel. Once the forward swing starts, you can lift up to 160 ms before contact. Lift after a shot to rearm. Tap the current club to pick from the clubs available for your lie. The picker shows adjusted yardages. View switches the scout camera. Next hole advances a completed hole.
+With Tailscale connected on both devices, select the phone icon on the laptop. Scan the QR code, open in Safari and tap Enable motion. Use a clear space and a secure grip. Take your golf stance with the screen facing up and rear camera toward the ground. Swing naturally from side to side. Swing with your thumb off to practice. The golfer plays the full animation once the swing registers. Hold the pad with your right thumb from rest through your backswing and forward swing to shoot. Lift during the backswing to cancel. Once the forward swing starts, you can lift up to 160 ms before contact. Lift after a shot to rearm. Tap the current club to pick from the clubs available for your lie. The picker shows adjusted yardages. View switches the scout camera. Next hole advances a completed hole.
 
 Tap **Scorecard** on your phone to check everyone’s scores, even while waiting for your turn. Scores update as you play. Tap **Back to controller** to resume motion controls.
 
 Tap **View** to scout. Changing clubs, aiming and practicing keep the camera there. Tap **View** again or press the shot pad to return to your golfer.
 
-**Phone swings** use gravity-free acceleration in three dimensions. Start screen up, pause, and swing back naturally. The charging port can point down or forward at the top. Swing back through the starting position. Wrist rotation does not steer the shot or add power. Aim with the controls. The club rises with estimated distance from the starting point. The downswing uses speed along the curved return path. When available, orientation keeps the acceleration axes aligned as the phone moves. Travel is an estimate and can drift.
+**Phone swings** use rotation to raise the club and detect the forward swing. The game measures acceleration during the return. It accepts a curved swing without requiring the phone to pass through an exact position. A stalled backswing clears automatically. Practice and live shots use the same detection and power settings. The pad determines whether contact moves the ball.
 
-**Putting** uses roughly 1 metre of backswing for full power. A very slow or fast return adjusts power by up to 2%. Contact registers at 85% of the return. Practice shows estimated distance after the swing.
-
-**Full swings** use 0.85 m of estimated backswing and 2.2 m/s of forward speed as full-scale references. Full swings with drivers, woods, irons and wedges use 75% backswing length and 25% return speed in both practice and live play. Chips and short wedges use the putting curve. The golfer automatically returns to address after a rehearsal. Each component caps at 115%. Overswing spread still applies.
+**Power** combines 70% forward effort with 30% backswing length. Short backswings limit power, so you can swing through a chip or tap-in. A chip or putt tops out at 100%. Full swings can reach 115%, with overswing spread above 105%. Phones without changing rotation readings use the older acceleration-based travel controls.
 
 ## Course notes
 
