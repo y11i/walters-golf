@@ -29,7 +29,7 @@ import { nextPlayer, teeOrder, strokes, winners, recordInput } from './multiplay
 import { controllerLink } from './controllerLink'
 import { MotionDebugger } from './motionDebugger'
 const phonePoseTimeout = 240
-let caddie, simulate, targetPower, readGreen, shotGuide
+let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
 const charge = ms => Math.min(1, chargePower(ms, ci, true))
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
@@ -374,18 +374,21 @@ function strike(p, practice, motion = null, resolved = null) {
   level = power
   swingAt = performance.now()
   releasedFrom = null
-  if (fromPhone) releasedFrom = practice && liveBackswing < 0.02 ? null : liveBackswing
+  if (fromPhone) releasedFrom = liveBackswing
   if (!fromPhone) releasedFrom = backswingAngle(power * (isPutt(ci) ? fullPuttDegrees : maxBackswingDegrees), isPutt(ci))
   phonePoseAt = -Infinity
   clubMotion.reset()
   liveBackswing = 0
   swingPower = Math.min(1, level)
   const windup = releasedFrom === null ? contactMs : phoneContactMs
-  finishTracker = fromPhone ? finishPose(swingAt + windup, isPutt(ci), swingPower) : null
+  finishTracker = fromPhone ? finishPose(swingAt + windup, isPutt(ci), swingPower, practice) : null
   if (practice) {
     mark = level
-    const readout = Math.round(100 * level) + '%' + (feedback ? ' · ' + feedback : '')
-    msg('Practice · ' + readout, 2200)
+    const trial = predictShot(h, x, z, angle + miss, ci, level)
+    const distance = yd(Math.hypot(trial.end.x - x, trial.end.z - z))
+    const result = trial.penalty === 'Out' ? 'Out of bounds' : trial.penalty || distance
+    const readout = Math.round(100 * level) + '% · ' + result + (feedback ? ' · ' + feedback : '')
+    msg('Practice · ' + readout, 3100)
     if (fromPhone) send({ rehearsal: readout })
     practiceSound(ci, level, windup)
     return
@@ -510,27 +513,45 @@ let token = '',
   status = '',
   lastLive = 0
 const motionDebugger = new MotionDebugger()
+const captureMotion = import.meta.env.VITE_CAPTURE_MOTION === '1'
+let captureTimer, captureDeadline, capturedSamples = 0
 let motionRecording = null,
   lastOrientation = {},
   motionLabel = 'normal'
 function startMotionRecording() {
+  capturedSamples = 0
   motionDebugger.start()
+  if (captureMotion) {
+    captureTimer = setInterval(() => saveMotionChunk(false), 3000)
+    captureDeadline = setTimeout(finishMotionRecording, 120000)
+  }
   motionRecording = motionDebugger.session
   draw()
 }
 async function finishMotionRecording() {
+  clearInterval(captureTimer)
+  clearTimeout(captureDeadline)
+  return saveMotionChunk(true)
+}
+async function saveMotionChunk(final) {
   const recording = motionDebugger.stop()
   if (!recording) return
-  motionRecording = null
+  if (!final) {
+    motionDebugger.start()
+    motionDebugger.session.startedAt = recording.startedAt
+  }
+  motionRecording = motionDebugger.session
+  recording.offset = capturedSamples
+  capturedSamples += recording.samples.length
+  if (!recording.samples.length && !recording.events.length && !recording.labels.length) return draw()
   try {
     const response = await fetch('/debug-sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(recording),
     })
-    const saved = await response.json()
-    result = response.ok ? 'Saved debugger session on Mac' : 'Could not save debugger session'
-    if (!response.ok) console.error(saved)
+    if (!response.ok) throw Error('Save failed')
+    if (final) result = 'Motion saved on Mac'
   } catch {
     result = 'Mac was unreachable; session stayed on phone'
     const blob = new Blob([JSON.stringify(recording, null, 2)], { type: 'application/json' })
@@ -644,7 +665,7 @@ function receive(link, o, now) {
   // Keep a spurious pose packet from cutting a confirmed rehearsal short.
   // Pressing the pad still takes priority over any practice animation.
   if (finishTracker && o.backswing != null &&
-      now - swingAt < (releasedFrom === null ? contactMs : phoneContactMs) + 180) return
+      now - swingAt < phoneContactMs + 180) return
   if ((o.arm || o.backswing > 0)) {
     // Retire the old animation before a short rehearsal can uncover it.
     if (finishTracker) clubMotion.reset(finishTracker.sample(now) ?? 0)
@@ -691,6 +712,7 @@ async function enable() {
       controller.orient(e)
     })
     enabled = true
+    if (captureMotion && !motionRecording) startMotionRecording()
     seat().send({ motionEnabled: true })
     err = ''
     addEventListener('devicemotion', (e) => {
@@ -781,7 +803,7 @@ function Phone() {
     return (
       <section className="remote phoneWelcome">
         <small>✓ {s.name || 'Phone'} connected</small>
-        <h2>{enabled ? 'Ready to swing' : 'Use your phone as a golf club'}</h2>
+        <h2>{motionRecording ? 'Recording motion' : enabled ? 'Ready to swing' : 'Use your phone as a golf club'}</h2>
         <p>
           {err ||
             (enabled
@@ -901,7 +923,7 @@ function Phone() {
             : 'Allow access to motion to start practicing.')}
       </p>
       {!enabled && <button onClick={enable}>Enable motion</button>}
-      {import.meta.env.DEV && enabled && (
+      {(import.meta.env.DEV || captureMotion) && enabled && (
         <div className="motionRecorder">
           <strong>Motion debugger</strong>
           <div className="motionLabels">
@@ -917,11 +939,11 @@ function Phone() {
             ))}
           </div>
           <button onClick={motionRecording ? finishMotionRecording : startMotionRecording}>
-            {motionRecording ? 'Stop & download motion' : 'Record motion test'}
+            {motionRecording ? 'Stop recording' : 'Record motion test'}
           </button>
           <small>
             {motionRecording
-              ? motionDebugger.count + ' samples · label each attempt, then stop'
+              ? 'Recording · ' + (capturedSamples + motionDebugger.count) + ' samples'
               : 'Use this to capture phantom, missed, weak, and strong swings.'}
           </small>
         </div>
@@ -1774,7 +1796,7 @@ function Menu() {
               {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
             </p>
             <div className="instructions">
-              Keep the phone level. Make one smooth sweep back and through. Swing faster for more power. Practice freely or hold the pad to shoot. The dotted line shows calm-air flight or the first few feet of a putt. Hold P to practice or Space to shoot, then release.
+              Keep the phone level. Make one smooth sweep back and through. Take the club farther back for more power. Practice freely or hold the pad to shoot. Practice estimates assume calm air. The dotted line shows calm-air flight or the first few feet of a putt. Hold P to practice or Space to shoot, then release.
             </div>
             <div className="instructions">
               Scroll for distance · R for auto · ← → aim　 •　 ↑ ↓ clubs　 •　 C scout　 •　 M sound　 •　 Esc menu
@@ -2263,7 +2285,7 @@ draw()
 async function init() {
   if (!phone) {
     const [{ course }, physics] = await Promise.all([import('./course'), import('./physics')])
-    ;({ caddie, simulate, targetPower, readGreen, shotGuide } = physics)
+    ;({ caddie, simulate, predictShot, targetPower, readGreen, shotGuide } = physics)
     restore()
     while (!document.getElementById('course')) await new Promise((r) => requestAnimationFrame(r))
     const render = await course(document.getElementById('course'))

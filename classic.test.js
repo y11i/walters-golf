@@ -1,15 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { classicPower } from './src/classic.js'
-import { phoneSensor, fullSweep } from './src/motion.js'
+import { phoneSensor, fullSweep, phonePower } from './src/motion.js'
 
-test('Classic rewards a smooth return, ignores twist and bounds quick flicks', () => {
-  const power = (length, speed, twist) =>
-    classicPower({ swingArc: fullSweep * length, peak: fullSweep * 5 * speed, twist }, 0)
-  for (const twist of [-90, 0, 90]) assert.equal(power(0.5, 0.5, twist), 0.5)
-  assert.ok(power(1, 0.25) < 0.55)
-  assert.ok(power(0.25, 1) <= 0.35)
-  assert.ok(power(1, 1.5) > 1)
+test('Full swings use the previous length-weighted power curve', () => {
+  for (const length of [0.25, 0.5, 0.75, 1]) {
+    const motion = { swingArc: fullSweep * length, peak: fullSweep * 5, levelSwing: true }
+    assert.equal(classicPower(motion, 0), phonePower(motion, 0))
+    if (length >= 0.65) {
+      assert.equal(classicPower(motion, 12), phonePower(motion, 0))
+      assert.equal(classicPower(motion, 0), 0.75 * length + 0.25 * 1.15)
+    }
+  }
 })
 
 for (const live of [false, true]) {
@@ -171,7 +173,8 @@ for (const ci of [0, 13, 14]) for (const completed of [true, false]) {
     const hits = events.filter(o => o.hit)
     assert.equal(hits.length, 1)
     assert.equal(hits[0].token, events.find(o => o.arm).arm)
-    assert.ok(Math.abs(classicPower(hits[0], ci) - 0.15) < 0.025)
+    const expected = ci === 0 ? 0.65 * 0.15 / 0.85 : 0.15
+    assert.ok(Math.abs(classicPower(hits[0], ci) - expected) < 0.025)
   })
 }
 
@@ -336,4 +339,62 @@ test('Press discards the moving rehearsal before a hard forward motion', () => {
   phone.press()
   move(25, 18, 170)
   assert.ok(!events.some(o => o.hit || o.practice))
+})
+
+test('A moving practice swing can be followed by a gentle level rehearsal and matching shot', () => {
+  const events = []
+  const phone = phoneSensor(o => events.push(o))
+  phone.setClub(0)
+  let t = 0
+  function move(x, z, ms) {
+    for (let i = 0; i < ms; i += 10)
+      phone.sample({ acceleration: { x, y: 0, z } }, t += 10)
+  }
+  move(1.5, 0, 300)
+  move(-6, -4, 250)
+  move(2, 1, 240)
+  move(25, 18, 170)
+  move(0, 0, 550)
+  assert.equal(phone.stance(), 'ready')
+  assert.equal(events.filter(o => o.practice).length, 1)
+  function gentle() {
+    move(-4, 0, 250)
+    move(4, 0, 500)
+    move(-4, 0, 250)
+    move(0, 0, 200)
+  }
+  gentle()
+  phone.press()
+  gentle()
+  const shots = events.filter(o => o.practice || o.hit)
+  assert.equal(shots.length, 3)
+  assert.ok(shots[1].practice && shots[2].hit)
+  assert.ok(Math.abs(classicPower(shots[1], 0) - classicPower(shots[2], 0)) < 0.01)
+})
+
+test('A moving return on the finish side does not raise the club for a new rehearsal', () => {
+  const events = []
+  const phone = phoneSensor(o => events.push(o))
+  phone.setClub(9)
+  let t = 0
+  function move(x, z, ms, beta = 40) {
+    // Same world acceleration at either grip angle.
+    const b = beta * Math.PI / 180
+    phone.orient({alpha: 0, beta, gamma: 0})
+    for (let i = 0; i < ms; i += 10)
+      phone.sample({acceleration: {x, y: z * Math.sin(b), z: z * Math.cos(b)}}, t += 10)
+  }
+  move(1.5, 0, 300)
+  move(-6, -4, 250)
+  move(2, 1, 240)
+  move(25, 18, 170)
+  assert.equal(events.filter(o => o.practice).length, 1)
+  events.length = 0
+  move(1.5, 0, 750, -40)
+  move(-6, -4, 250, -40)
+  assert.ok(!events.some(o => o.backswing || o.practice))
+  move(2, 1, 240)
+  assert.ok(events.some(o => o.backswing > 20))
+  move(25, 18, 170)
+  assert.equal(events.filter(o => o.practice).length, 1)
 })

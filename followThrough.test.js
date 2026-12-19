@@ -55,3 +55,14 @@ test('A noisy finish does not restart after the return begins', () => {
     previous = angle
   }
 })
+
+test('Practice completes the full arc and returns even without an address packet', () => {
+  for (const putt of [true, false]) {
+    const pose = finishPose(100, putt, 1, true)
+    const peak = putt ? 255 : 320
+    assert.ok(pose.sample(peak) < 0)
+    assert.equal(pose.sample(peak + 70), pose.sample(peak))
+    assert.ok(pose.sample(peak + 180) > pose.sample(peak))
+    assert.equal(Math.abs(pose.sample(peak + 400)), 0)
+  }
+})

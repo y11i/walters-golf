@@ -37,6 +37,7 @@ export const degreesPerMetre = maxBackswingDegrees / 0.6
 export const shortWedgeMetres = 0.3
 const fullTravel = 0.85 // metres
 export const fullSweep = fullTravel * degreesPerMetre
+export const regularSwingFraction = 0.65
 const fullArc = level => level ? fullSweep : 170
 const fullReturnSpeed = 2.2 // metres per second
 
@@ -49,13 +50,13 @@ export function phonePower({ peak, puttArc, swingArc, levelSwing }, ci) {
   const length = Math.min(maxPower, Math.max(0, swingArc / fullArc(levelSwing)))
   const lengthWeight = levelSwing ? 0.75 : 0.6
   const regular = speed * (1 - lengthWeight) + length * lengthWeight
-  if (!levelSwing || length >= 0.65) return regular
+  if (!levelSwing || length >= regularSwingFraction) return regular
 
   // Give short shots room for a natural through-swing. Scale by takeaway
   // length and limit the effect of a quick wrist flick, then blend back to
   // the stock curve as the backswing approaches half a metre.
   const touch = 0.65 * (0.85 * length + 0.15 * Math.min(speed, length * 1.5))
-  const t = Math.max(0, (length - 0.3) / 0.35)
+  const t = Math.max(0, (length - 0.3) / (regularSwingFraction - 0.3))
   return touch + (regular - touch) * t * t * (3 - 2 * t)
 }
 // The vertical component of the screen normal is independent of compass heading.
@@ -78,6 +79,7 @@ export function phoneSensor(send) {
   const detector = sensor(send, controllerCurve)
   const frame = new Euler(0, 0, 0, 'ZXY')
   const acceleration = new Vector3()
+  let tilt = null
   return {
     ...detector,
     // Chip uses the same low-speed detector and stroke scale as putting.
@@ -91,6 +93,9 @@ export function phoneSensor(send) {
       if (![alpha, beta, gamma].every(Number.isFinite)) return
       const rad = Math.PI / 180
       frame.set(beta * rad, gamma * rad, alpha * rad, 'ZXY')
+      // World up in phone coordinates, independent of compass heading.
+      const c = Math.cos(frame.x)
+      tilt = [-c * Math.sin(frame.y), Math.sin(frame.x), c * Math.cos(frame.y)]
     },
     get pose() { return detector.pose },
     sample(event, t) {
@@ -102,7 +107,7 @@ export function phoneSensor(send) {
       acceleration.set(a.x, a.y, Number.isFinite(a.z) ? a.z : 0).applyEuler(frame)
       const rate = event.rotationRate
       const spin = rate ? Math.hypot(rate.alpha, rate.beta, rate.gamma) : Infinity
-      detector.sample([0, 0, 0], t, true, null, acceleration.toArray(), spin)
+      detector.sample([0, 0, 0], t, true, null, acceleration.toArray(), spin, tilt)
       return true
     },
   }
@@ -110,6 +115,7 @@ export function phoneSensor(send) {
 export function sensor(send, curve) {
   let sweep = null, sweepPose = 0, trackSweep = true, contactAt = -Infinity
   let wedge = false
+  let tilts = [], practiceTop = null
   function setClub(ci) {
     const curved = !isPutt(ci)
     const shortGame = isWedge(ci)
@@ -186,6 +192,8 @@ export function sensor(send, curve) {
     cancel()
   }
   function cancel() {
+    tilts = []
+    practiceTop = null
     sweep = null
     sweepPose = 0
     clearLift()
@@ -206,13 +214,18 @@ export function sensor(send, curve) {
     return quiet >= dwell() ? 'ready' : 'settle'
   }
   function press() {
+    tilts = []
+    practiceTop = null
     sweep = null
     sweepPose = 0
     clearLift()
     // A deliberate press establishes a fresh address, even mid-rehearsal.
     reset()
     contactAt = -Infinity
-    finishMotion = lastTakeaway = previousForward = null
+    // Keep the direction of a level rehearsal to reject a forward waggle.
+    // A moving start has no reliable axis once the grip changes.
+    if (lastTakeaway?.movingStart) lastTakeaway = null
+    finishMotion = null
     lock = settleUntil = 0
     poseTick = -Infinity
     // Seed the median filter at zero so an immediate takeaway keeps its
@@ -226,7 +239,8 @@ export function sensor(send, curve) {
     recoverUntil = 0
     recoveryReady = true
     arm = crypto.randomUUID()
-    quiet = dwell()
+    // A single sensor reading at startup cannot establish a stationary grip.
+    quiet = last !== null && !history.length ? 0 : dwell()
     send({ arm })
   }
   function isBackswing(arc, t) {
@@ -275,7 +289,7 @@ export function sensor(send, curve) {
     // residual velocity at a pause, or a prolonged sensor plateau.
     // Freeze the travel estimate at a held top. Keep the measured
     // displacement indefinitely, but never integrate residual velocity.
-    if (!stroke && g.rest >= 0.07) {
+    if (!stroke && g.rest >= 0.07 && (norm(g.speed) < 0.45 || g.rest > 0.48)) {
       // The thumb press can give the phone a short impulse without a
       // corresponding stop. Do not treat the next takeaway as its return.
       const impulse = before < 0.16 && norm(g.speed) > 0.1
@@ -284,6 +298,8 @@ export function sensor(send, curve) {
         quiet = dwell()
         return 0
       }
+      sweep = null
+      sweepPose = 0
       g.held = true
       g.speed.fill(0)
       g.velocity = 0
@@ -309,7 +325,11 @@ export function sensor(send, curve) {
     g.axis = axis
     return (norm(g.position) - before) / dt * scale
   }
-  function sample(raw, t, hasGyro = true, up = null, acceleration = null, spin = Infinity) {
+  function sample(raw, t, hasGyro = true, up = null, acceleration = null, spin = Infinity, tilt = null) {
+    if (tilt && !arm && trackSweep) {
+      tilts.push({ t, tilt })
+      while (tilts.length && tilts[0].t < t - 220) tilts.shift()
+    }
     if (!back && facingUp === null && up !== null) quiet = 0
     const previousUp = facingUp
     facingUp = up
@@ -341,7 +361,21 @@ export function sensor(send, curve) {
       if (back.lowering) pose = Math.min(lastPose, pose)
       if (!lastPose && pose < (putting || wedge ? 3 : 6)) pose = 0
     }
-    if (sweepPose) pose = Math.round(sweepPose)
+    if (sweepPose && !glide?.held && !back?.lowering) pose = Math.round(sweepPose)
+    // A moving start can mistake the end of the previous stroke for
+    // another takeaway. Fade that preview until the grip comes back
+    // toward the last top. Orientation alone cannot start or score a shot.
+    if (!sweepPose && !back && t - contactAt > 4000) practiceTop = null
+    if (pose && tilt && practiceTop && !arm) {
+      const similarity = dot(tilt, practiceTop)
+      // Cap the angle instead of recursively scaling the last preview.
+      const limit = maxBackswingDegrees * Math.max(0, (similarity - 0.56) / 0.34)
+      pose = Math.min(pose, Math.round(limit))
+      // A reversal already heading away from the top is a return.
+      if (!lastPose && (pose < 8 || similarity + 0.08 < dot(tilts[0].tilt, practiceTop))) pose = 0
+    }
+    // Residual velocity can lower the club while the phone is still.
+    if (!arm && stroke && glide?.rest > 0.07 && spin < 15 && lastPose) pose = lastPose
     if (pose === 0 ? lastPose === 0 : t - poseTick < (pose === lastPose ? 96 : 32)) return
     lastPose = pose
     poseTick = t
@@ -373,6 +407,13 @@ export function sensor(send, curve) {
       const previous = lastTakeaway && t - lastTakeaway.at < 15000 ? lastTakeaway : null
       const candidate = sweep(accel, dt, t, previous)
       if (candidate && !candidate.contact) {
+        // A fresh takeaway can arrive before the finish integral gets home.
+        if (finishMotion) {
+          endFinish()
+          // A moving takeaway has no stationary reference. Wait for one
+          // before also integrating displacement from this same gesture.
+          quiet = 0
+        }
         const scale = putting ? fullPuttDegrees : maxBackswingDegrees / fullTravel
         sweepPose = Math.min(maxBackswingDegrees, candidate.length * scale, lastPose + 0.28 * Math.min(50, t - poseTick))
       }
@@ -391,7 +432,11 @@ export function sensor(send, curve) {
       const { axis, advance } = finishMotion
       const resting = norm(accel) < (putting ? 0.5 : 0.85) && (!Number.isFinite(spin) || spin < 30)
       const state = advance(-dot(accel, axis), resting, dt)
-      if (state.done) return endFinish()
+      // Moving starts only estimate impact velocity. Once the phone
+      // settles, let a gentle next swing use the normal travel detector.
+      finishMotion.still = resting ? finishMotion.still + dt : 0
+      if (state.done || (finishMotion.movingStart && t - contactAt > 500 && finishMotion.still >= dwell()))
+        return endFinish()
       if (!sweepPose && t - poseTick >= 32 && (state.pose !== finishMotion.pose || t - poseTick >= 96)) {
         finishMotion.pose = state.pose
         send({ followThrough: state.pose })
@@ -505,6 +550,7 @@ export function sensor(send, curve) {
     if (!stroke) {
       const still = putting || wedge ? 1.5 : glide?.active ? 9 : 14
       back.rest = speed < still ? back.rest + dt : 0
+      if (!arm && !glide?.active && back.rest > 0.85) return reset()
       const arc = norm(back.turn)
       // A thumb tap or waggle often points forward before the real backswing.
       // If it was too small or brief, treat the reversal as the start of the backswing.
@@ -539,8 +585,9 @@ export function sensor(send, curve) {
         peak: 0,
         fall: t,
         touch,
-        required: glide?.active ? arc * 0.9 :
-          touch ? arc * 0.85 : glide?.active ? arc * 0.55 : Math.max(5.1, Math.min(36, arc * 0.55)),
+        // Allow for sampling error at the turn on slower phones.
+        required: glide?.active ? arc * (touch ? 0.9 : Math.max(0.83, 0.9 - 2 * dt)) :
+          touch ? arc * 0.85 : Math.max(5.1, Math.min(36, arc * 0.55)),
         moving: 0,
       }
     }
@@ -651,14 +698,19 @@ export function sensor(send, curve) {
       const travel = norm(back.turn) / (putting ? fullPuttDegrees : degreesPerMetre)
       const along = dot(glide.position, stroke.axis)
       const lateral = norm(glide.position.map((v, i) => v - along * stroke.axis[i]))
-      if (lateral > travel * (travel < 0.12 ? 0.35 : 0.75)) return reset()
+      // Beyond address, lateral travel includes the follow-through.
+      // Accept a diagonal return within 45 degrees of the takeaway.
+      const limit = stroke.touch || travel < 0.12 ? travel * (travel < 0.12 ? 0.35 : 0.75) : Math.max(travel, travel - along)
+      if (lateral > limit + 1e-6) return reset()
     }
     const axis = sweepContact?.axis ?? (glide?.active ? stroke?.axis : null)
     if (axis) {
       const horizontal = axis.slice(0, 2)
-      if (norm(horizontal) > 0.35) lastTakeaway = { axis: unit(horizontal), vertical: axis[2], at: t }
+      if (norm(horizontal) > 0.35) lastTakeaway = { axis: unit(horizontal), vertical: axis[2], movingStart: !!sweepContact, at: t }
     }
     sweepPose = 0
+    if (!arm && tilts.length && t - tilts[0].t >= 150 && (!practiceTop || t - contactAt > 4000))
+      practiceTop = tilts[0].tilt
     contactAt = t
     sweep = null
     if (arm) {
@@ -670,7 +722,7 @@ export function sensor(send, curve) {
       const position = sweepContact ? 0 : -dot(glide.position, axis)
       const velocity = sweepContact ? sweepContact.speed : -dot(glide.speed, axis)
       const advance = followThrough(position, velocity, putting ? 1 : fullTravel)
-      finishMotion = { axis, advance }
+      finishMotion = { axis, advance, movingStart: !!sweepContact, still: 0 }
       lock = 0
       recoveryReady = true
     } else {

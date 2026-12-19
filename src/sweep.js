@@ -28,6 +28,9 @@ export function movingSweep() {
     for (const peak of peaks) {
       // Require a sustained reversal. A single jolt, vertical lift or
       // follow-through cannot supply both halves of the stroke.
+      // Old impulses remain eligible for contact, but should not pin
+      // the preview at the previous peak through a second takeaway.
+      if (!fast && t - peak.at > 750) continue
       if (fast) {
         const forward = -velocity.reduce((sum, v, i) => sum + v * peak.axis[i], 0)
         if (t - peak.at < 240 || forward < Math.max(1.6, speed * 0.55)) continue

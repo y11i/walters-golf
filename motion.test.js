@@ -691,7 +691,7 @@ test('phone practice and hits use travel alone, including on phones without rota
   }
 })
 
-test('phone club rises through an unaccelerated sweep after a small sideways jolt', () => {
+test('phone tracks a coasting sweep after a small jolt but ignores a straight vertical lift', () => {
   for (const live of [false, true]) for (const axis of ['x', 'y', 'z']) {
     const events = []
     const s = phoneSensor(o => events.push(o))
@@ -707,13 +707,14 @@ test('phone club rises through an unaccelerated sweep after a small sideways jol
     move(0, 15)
     const early = s.pose
     move(0, 25)
-    assert.ok(early > 0 && s.pose > early + 5, axis + ' ' + early + ' -> ' + s.pose)
+    if (axis === 'z') assert.equal(early + s.pose, 0)
+    else assert.ok(early > 0 && s.pose > early + 5, axis + ' ' + early + ' -> ' + s.pose)
     move(-4, 15)
     move(0, 22)
     move(-8, 22)
     move(8, 22)
     move(0, 35)
-    assert.equal(events.filter(o => live ? o.hit : o.practice).length, 1)
+    assert.equal(events.filter(o => live ? o.hit : o.practice).length, axis === 'z' ? 0 : 1)
   }
 })
 

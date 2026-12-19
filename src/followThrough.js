@@ -47,15 +47,15 @@ export function followThrough(position, velocity, scale) {
 
 // Contact commits a complete forward arc. The phone can hold the finish
 // longer, but a short physical stroke cannot cancel the visible swing.
-export function finishPose(impactAt, putt, power) {
+export function finishPose(impactAt, putt, power, practice = false) {
   const peakAt = impactAt + (putt ? 155 : 220)
   const amplitude = -2.2 * (putt ? 0.19 : 1) * (0.43 + 0.57 * Math.min(1, power))
   const duration = putt ? 185 : 285
-  let releaseAt = Infinity
-  // The detector alone decides when the player is back at address.
-  // A dip in measured height or a delayed packet cannot end the pose.
+  // A drifting phone can miss address between rehearsals. Finish the
+  // visible arc independently so the next takeaway starts from neutral.
+  let releaseAt = practice ? peakAt + 90 : Infinity
   function release(now) {
-    if (releaseAt === Infinity) releaseAt = Math.max(peakAt, now)
+    releaseAt = Math.min(releaseAt, Math.max(peakAt, now))
   }
   function sample(now) {
     if (now < impactAt) return null
