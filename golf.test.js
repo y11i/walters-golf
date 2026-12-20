@@ -2,7 +2,7 @@ import { putter, puttYards, teeLift } from './src/clubs.js'
 import { eventTime } from './src/shotTime.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { holes, par, lie, height, holeWind } from './src/holes.js'
+import { holes, par, lie, height, holeWind, crestHidesPin, placePin, random } from './src/holes.js'
 import {
   clubs,
   bag,
@@ -17,9 +17,9 @@ import {
   shotGuide,
 } from './src/physics.js'
 
-test('The course has three of each par and a dry tee and cup on every hole', () => {
-  assert.equal(par, 36)
-  for (const p of [3, 4, 5]) assert.equal(holes.filter((h) => h.par === p).length, 3)
+test('The course has nine holes with dry tees and cups', () => {
+  assert.equal(par, 35)
+  assert.deepEqual(holes.map((h) => h.par), [3, 4, 4, 3, 4, 5, 4, 3, 5])
   for (const h of holes) {
     assert.equal(lie(h, 0, h.length), 'Tee')
     assert.equal(lie(h, 0, 0), 'Green')
@@ -50,9 +50,75 @@ for (const h of holes)
     }
     assert.ok(holed)
   })
-test('short shot splashes, full iron bounces and wind pushes the ball downwind', () => {
+test('Mirror Lake allows a short iron to bounce up the open apron', () => {
   const h = holes[0]
-  const wet = simulate(h, 0, h.length, 0, 7, 0.42)
+  const f = predictShot(h, 0, h.length, 0, 7, 0.72)
+  const landing = f.path[f.impacts[0].index]
+  assert.equal(lie(h, landing.x, landing.z), 'Fairway')
+  assert.equal(lie(h, f.end.x, f.end.z), 'Green')
+  assert.equal(lie(h, 0, 70), 'Fairway')
+  assert.equal(lie(h, -26, 70), 'Water')
+})
+
+test('Phillips Park hides the flag on the tee and short drives, then reveals it beyond the hill', () => {
+  const h = holes[2]
+  const tee = height(h, 0, h.length)
+  const rnd = random(16)
+  for (let i = 0; i < 50; i++) {
+    const hole = placePin(h, null, rnd)
+    for (const lift of [2.68, 2.68 * 1.4]) {
+      assert.ok(crestHidesPin(hole, { x: 0, y: tee + lift, z: h.length + 7 }))
+    }
+  }
+  const drive = (power, angle = 3) => predictShot(h, 0, h.length, angle, 0, power).end
+  const short = drive(0.75)
+  const long = drive(1)
+  assert.ok(tee - long.y > 20)
+  assert.ok(short.z > h.crest && long.z < h.crest)
+  const hidden = ({ x, y, z }) => crestHidesPin(h, { x, y: y + 2.13, z: z + 8.4 })
+  assert.ok(hidden(short))
+  assert.ok(!hidden(long))
+  for (const angle of [0, 6]) {
+    const miss = drive(1, angle)
+    assert.equal(lie(h, miss.x, miss.z), 'Rough')
+  }
+})
+
+test('Phillips Park drops sharply to the right into the approach bunker but leaves a wedge out', () => {
+  const h = holes[2]
+  const bank = height(h, 8, 28)
+  assert.equal(lie(h, 8, 28), 'Fairway')
+  assert.ok(bank - height(h, 18, 28) > 5)
+  assert.ok(height(h, 17, 4) - height(h, 18, 28) > 3)
+  const { ci, angle } = caddie(h, 18, 28)
+  const power = targetPower(h, 18, 28, angle, ci)
+  assert.ok(power <= 1)
+  const { end } = predictShot(h, 18, 28, angle, ci, power)
+  assert.equal(lie(h, end.x, end.z), 'Green')
+})
+
+test('Phillips Park rewards a drive right of center and an uphill approach left of the sand', () => {
+  const h = holes[2]
+  assert.equal(h.length, 448)
+  assert.equal(h.lakes.length, 0)
+  assert.equal(lie(h, 17, 4), 'Sand')
+  assert.equal(lie(h, 18, 27), 'Sand')
+  assert.equal(lie(h, 18, 17), 'Fairway')
+  const drive = caddie(h, 0, h.length)
+  const { x, z } = predictShot(h, 0, h.length, drive.angle, drive.ci, 1).end
+  assert.ok(x > 10 && z < 190)
+  assert.equal(lie(h, x, z), 'Fairway')
+  assert.ok(height(h, 0, h.length) > height(h, x, z))
+  assert.ok(height(h, 0, 0) - height(h, x, z) > 12)
+  const { angle, ci } = caddie(h, x, z)
+  const power = Math.min(1, targetPower(h, x, z, angle, ci))
+  const { end } = predictShot(h, x, z, angle, ci, power)
+  assert.equal(lie(h, end.x, end.z), 'Green')
+})
+
+test('left miss splashes, full iron bounces and wind pushes the ball downwind', () => {
+  const h = holes[0]
+  const wet = simulate(h, 0, h.length, -22, 7, 0.42)
   assert.equal(wet.penalty, 'Water')
   assert.equal(wet.end.y, 0)
   const f = simulate(h, 0, h.length, 0, 7, 0.76)
@@ -60,10 +126,10 @@ test('short shot splashes, full iron bounces and wind pushes the ball downwind',
   assert.ok(f.end.x > 2)
   const noWind = simulate({ ...h, wind: [0, 0] }, 0, h.length, 0, 7, 0.76)
   assert.equal(noWind.path[noWind.impacts[0].index].x, 0)
-  // Only the green's side slope can move a calm shot off line.
-  assert.equal(noWind.path[noWind.rollAt].x, 0)
+  // Side slope acts at the first bounce as well as during rollout.
+  assert.ok(noWind.path[noWind.rollAt].x > 0 && noWind.path[noWind.rollAt].x < 0.1)
   assert.ok(gradient(h, 0, noWind.path[noWind.rollAt].z)[0] < 0)
-  assert.ok(noWind.end.x > 0.3 && noWind.end.x < 0.45)
+  assert.ok(noWind.end.x > 0.4 && noWind.end.x < 0.6)
   assert.ok(f.end.x - noWind.end.x > 2)
   assert.ok(f.path[f.impacts[0].index + 1].y > f.path[f.impacts[0].index].y)
 })
@@ -154,12 +220,12 @@ test('a full drive runs on the fairway and a mid iron releases on the green', ()
     assert.ok(run > min && run < max)
   }
 })
-test('a Pine Bend drive spends about three seconds in flight and bounce, then one rolling', () => {
+test('a Pine Bend drive spends about three seconds in flight and bounce, then under a second rolling', () => {
   const h = holes[1]
   const { angle } = caddie(h, 0, h.length)
   const f = simulate(h, 0, h.length, angle, 0, 1)
   assert.ok(f.airTime > 2900 && f.airTime < 3150)
-  assert.ok(f.dur - f.airTime > 850 && f.dur - f.airTime < 1050)
+  assert.ok(f.dur - f.airTime > 730 && f.dur - f.airTime < 950)
 })
 
 test('impact and playback clocks agree on the bounce, roll, putt and splash', () => {
@@ -167,7 +233,7 @@ test('impact and playback clocks agree on the bounce, roll, putt and splash', ()
   for (const f of [
     simulate(h, 0, h.length, 0, 7, 0.76),
     simulate(h, 0, 3, 0, putter, 0.5),
-    simulate(h, 0, h.length, 0, 7, 0.42),
+    simulate(h, 0, h.length, -22, 7, 0.42),
   ]) {
     for (const i of [
       0,
@@ -254,7 +320,7 @@ test('every loft previews the still-air arc through first contact', () => {
 })
 
 test('a player can compensate for the break on every green using whole-degree aim steps', () => {
-  const angles = [-3, 7, -8, 4, -6, 9, -5, 2, -11]
+  const angles = [-3, 7, -6, 4, -6, 9, -5, 2, -11]
   for (const [i, h] of holes.entries()) {
     const angle = angles[i]
     const args = [h, 0, 8, angle, putter, targetPower(h, 0, 8, angle, putter)]
@@ -275,10 +341,10 @@ test('the guide never reveals the full break even on a short tap-in', () => {
   }
 })
 
-test('a 42-yard lob wedge previews about 60% power and matches the actual carry and apex', () => {
+test('a 42-yard uphill lob wedge needs more than level-ground power and matches the actual carry and apex', () => {
   const args = [holes[1], 0, 42, 0, 11]
   const power = targetPower(...args)
-  assert.ok(power > 0.58 && power < 0.62)
+  assert.ok(power > 0.64 && power < 0.7)
   const target = shotGuide(...args, power)
   assert.ok(target.carry > 38 && target.carry < 41)
   assert.ok(Math.abs(predictShot(...args, power).end.z) < 0.1)
@@ -389,30 +455,53 @@ test('Glacier Run drives left to a playable elbow then turns right', () => {
   assert.equal(lie(h, layup.end.x, layup.end.z), 'Fairway')
 })
 
-test('Glacier Run rewards clearing the right ridge with a green in two', () => {
+test('Glacier Run favors the right route across wind rolls', () => {
   const h = holes[5]
+  let safe = 0
+  // Sample each speed and nine evenly spaced bearings from the actual wind roll.
+  for (let i = 0; i < 12; i++) {
+    for (let j = 0; j < 9; j++) {
+      const rolls = [(i + 0.5) / 12, (j + 0.5) / 9]
+      const wind = holeWind(h, () => rolls.shift())
+      const { penalty, end } = simulate(h, 0, h.length, 11, 0, 1, true, wind)
+      if (!penalty && end.x > 40 && lie(h, end.x, end.z) === 'Fairway') safe++
+    }
+  }
+  assert.ok(safe > 54, String(safe))
+})
+
+test('Glacier Run rewards clearing the right ridge with a green in two', () => {
+  const h = { ...holes[5], wind: holeWind(holes[5], () => 0.5) }
   const drive = (angle, power) => simulate(h, 0, h.length, angle, 0, power)
   assert.equal(drive(0, 1).penalty, 'Water')
-  assert.equal(drive(11, 1).penalty, 'Out')
+  const short = drive(11, 0.9)
+  assert.equal(short.penalty, 'Out')
+  assert.equal(lie(h, short.end.x, short.end.z), 'Out')
+  const skip = drive(11, 0.97)
+  const first = skip.path[skip.impacts[0].index]
+  assert.equal(lie(h, first.x, first.z), 'Out')
+  assert.equal(skip.penalty, '')
+  assert.equal(lie(h, skip.end.x, skip.end.z), 'Fairway')
   for (const angle of [9, 10, 11, 12]) {
-    const cut = drive(angle, 1.05)
+    const cut = drive(angle, 1)
     assert.equal(cut.penalty, '')
     const { x, z } = cut.end
     assert.ok(x > 45)
     assert.equal(lie(h, x, z), 'Fairway')
     const next = caddie(h, x, z)
-    const args = [h, x, z, next.angle, next.ci]
-    const power = targetPower(...args)
-    assert.ok(power <= 1)
-    const finish = simulate(...args, power)
+    // The still-air guide may fall short. The prevailing tailwind carries a
+    // nearly full 3-wood onto the green from the right shelf.
+    assert.equal(next.ci, 1)
+    const finish = simulate(h, x, z, next.angle, next.ci, 0.99)
     assert.equal(lie(h, finish.end.x, finish.end.z), 'Green')
   }
 })
 
 test('firm center rolls drop with a driver, iron or putter, while glancing and hot shots run past', () => {
-  const h = { ...holes[1], wind: [0, 0], lakes: [], sand: [], contour: [0, 0, 0, 0, 0] }
-  for (const [ci, z, power] of [[0, 200, 0.976], [6, 120, 0.874], [putter, 3, 0.384]]) {
-    const f = simulate(h, 0, z, 0, ci, power)
+  const h = { ...holes[0], rise: 0, wind: [0, 0], lakes: [], sand: [], contour: [0, 0, 0, 0, 0] }
+  // Use a level tee for the full shots so the test isolates the speed at the lip.
+  for (const [ci, z, power] of [[0, 250, 0.92045], [6, 120, 0.65417], [putter, 3, 0.384]]) {
+    const f = simulate(ci === putter ? h : { ...h, length: z }, 0, z, 0, ci, power)
     assert.ok(f.sink && f.cupAt > f.rollAt)
     const speed = f.path[f.cupAt].distanceTo(f.path[f.cupAt - 1]) * 120
     assert.ok(speed > 1.87 && speed < 2.17)

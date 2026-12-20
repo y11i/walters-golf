@@ -31,7 +31,6 @@ import { controllerLink } from './controllerLink'
 import { MotionDebugger } from './motionDebugger'
 const phonePoseTimeout = 240
 let caddie, simulate, predictShot, targetPower, readGreen, shotGuide
-const charge = ms => Math.min(1, chargePower(ms, ci, true))
 const params = new URLSearchParams(location.search),
   phone = params.has('remote'),
   room = params.get('remote') || uuid()
@@ -155,6 +154,7 @@ function update() {
       carry: preview?.power === sweetSpot() ? preview.carry : undefined,
       manual: manualPower !== null,
       lie: surface(),
+      lieLabel: preview?.lieLabel,
       green: surface() === 'Green',
       last: hi === 8,
     }),
@@ -280,7 +280,7 @@ function restore() {
     assignHats(list)
     players = list
     ensureLinks(players.length)
-    if (players.some((p) => !p.done && lie(h, p.x, p.z) === 'Water')) {
+    if (players.some((p) => !p.done && ['Water', 'Out'].includes(lie(h, p.x, p.z)))) {
       startHole(hi, true)
       panel = 'title'
       return
@@ -498,7 +498,7 @@ function end(cancel = false) {
     msg('Hold to build power, then release', 2250)
     return
   }
-  if (!cancel) strike(charge(elapsed), training)
+  if (!cancel) strike(chargePower(elapsed, ci, training), training)
   else level = mark ?? 0
 }
 let token = '',
@@ -765,12 +765,37 @@ function ClubChoices({ lie, selected, onPick }) {
     </div>
   )
 }
+function PhoneInfo({ distance = false }) {
+  const dialog = React.useRef(null)
+  return (
+    <>
+      <button className="phoneInfoButton" aria-label="Controller instructions"
+        onClick={() => dialog.current?.showModal()}>i</button>
+      <dialog className="phoneInfoDialog" ref={dialog}
+        onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}>
+        <div>
+          <h2>{distance ? 'Distance controls' : 'Controller guide'}</h2>
+          {distance ? (
+            <p>Swipe up on the dial for more distance or down for less. Use + and − for small adjustments. Auto restores the suggested distance.</p>
+          ) : (
+            <>
+              <p>Enable motion and allow access when prompted.</p>
+              <p>Clear some space and hold your phone securely with the screen facing up. Swing gently to practice.</p>
+              <p>Hold the pad with your thumb through impact to take a shot. Use a shorter swing for chips and putts.</p>
+            </>
+          )}
+          <button className="gold" onClick={() => dialog.current?.close()}>Close</button>
+        </div>
+      </dialog>
+    </>
+  )
+}
 function DistanceDial({ s, close }) {
   const drag = React.useRef(null)
   const adjust = (steps) => send({ action: 'distance', steps })
   return (
     <section className="remote phoneBag distanceDial">
-      <h2>Distance</h2>
+      <div className="phoneInfoHeading"><h2>Distance</h2><PhoneInfo distance /></div>
       <p>{clubs[s.ci][0]} · {yd(s.d)} to pin</p>
       <strong>{isPutt(s.ci) ? yd(puttYards(s.guidePower)) + ' flat' :
         s.carry != null ? yd(s.carry) + ' carry' : percent(s.guidePower) + '%'}</strong>
@@ -793,7 +818,6 @@ function DistanceDial({ s, close }) {
         onLostPointerCapture={() => { drag.current = null }}
       />
       <button aria-label="Decrease distance" onClick={() => adjust(-1)}>−</button>
-      <p>Swipe up for longer, down for shorter</p>
       <nav>
         <button onClick={() => send({ action: 'autoDistance' })}>Auto</button>
         <button className="gold" onClick={close}>Done</button>
@@ -807,14 +831,10 @@ function Phone() {
   if (linked && (s.presentation === 'title' || s.waiting === 'Setting up round')) {
     return (
       <section className="remote phoneWelcome">
+        <div className="phoneInfoHeading"><PhoneInfo /></div>
         <small>✓ {s.name || 'Phone'} connected</small>
         <h2>{motionRecording ? 'Recording motion' : enabled ? 'Ready to swing' : 'Use your phone as a golf club'}</h2>
-        <p>
-          {err ||
-            (enabled
-              ? 'Clear some space and hold your phone securely, screen up. Swing gently to practice. Hold the pad through impact to take a shot.'
-              : 'Tap Enable motion and allow access so the game can follow your swing.')}
-        </p>
+        {err && <p role="alert">{err}</p>}
         {!enabled ? (
           <button className="gold" onClick={enable}>
             Enable motion
@@ -852,7 +872,7 @@ function Phone() {
       <section className="remote phoneBag">
         <h2>Pick a club</h2>
         <p>
-          {s.lie} · {yd(s.d)} to the pin
+          {s.lie}{s.lieLabel && ' · ' + s.lieLabel} · {yd(s.d)} to the pin
         </p>
         <ClubChoices
           lie={s.lie}
@@ -895,6 +915,7 @@ function Phone() {
     <section className="remote">
       <header className="controllerHeader">
         <small>{s.name || 'Walter’s Golf'} • {linked ? 'Linked' : 'Waiting for laptop'}</small>
+        <PhoneInfo />
         {s.scorecard && (
           <button disabled={!!status} onClick={() => {
             release()
@@ -917,19 +938,11 @@ function Phone() {
                   ? '#' + s.hole + ' · ' + clubs[s.ci][0] + ' · ' + yd(s.d) + ' · ' + s.angle + '°'
                   : 'Controller')}
       </h2>
-      <p>
-        {err ||
-          (enabled
-            ? isPutt(s.ci)
-              ? 'Start screen up. Use a short backswing and a smooth return for a gentle putt.'
-              : usesPuttStroke(s.ci)
-                ? 'For a short chip, take the club back a little and swing through gently.'
-                : 'Start screen up. Swing back naturally and hold the pad through impact.'
-            : 'Allow access to motion to start practicing.')}
-      </p>
+      {err && <p role="alert">{err}</p>}
       {!enabled && <button onClick={enable}>Enable motion</button>}
       {(import.meta.env.DEV || captureMotion || import.meta.env.VITE_CAPTURE_MOTION === 'manual') && enabled && (
-        <div className="motionRecorder">
+        <details className="motionRecorder">
+          <summary>Motion tools</summary>
           <strong>Motion debugger</strong>
           <div className="motionLabels">
             {['normal', 'phantom', 'missed', 'weak', 'strong'].map((label) => (
@@ -951,7 +964,7 @@ function Phone() {
               ? 'Recording · ' + (capturedSamples + motionDebugger.count) + ' samples'
               : 'Use this to capture phantom, missed, weak, and strong swings.'}
           </small>
-        </div>
+        </details>
       )}
       {s.waiting ? (
         <p>Waiting for your turn</p>
@@ -995,7 +1008,7 @@ function Phone() {
                 : result ||
                   'Thumb off to practice')}
           </div>
-          <nav>
+          <nav className="shotControls" aria-label="Shot controls">
             <button disabled={!myTurn()} aria-label="Aim left" onClick={() => send({ action: -1 })}>
               <Icon name="left" /> Aim
             </button>
@@ -1017,7 +1030,7 @@ function Phone() {
               Aim <Icon name="right" />
             </button>
           </nav>
-          <nav>
+          <nav className="utilityControls" aria-label="Controller options">
             <button onClick={() => send({ action: 'camera' })}>View</button>
             <button disabled={!linked || s.busy || s.done || !!status || s.guidePower == null}
               onClick={() => {
@@ -1980,7 +1993,7 @@ const FlightProfile = React.memo(function FlightProfile({ guide, rangeYd }) {
   return (
     <div className="flightProfile">
       <div>
-        <strong>{percent(power)}%</strong>
+        <strong>{Math.round(power * 100)}%</strong>
         <span>{yd(carry)} carry</span>
       </div>
       <svg viewBox="0 0 166 59" aria-hidden="true">
@@ -2106,10 +2119,10 @@ function TV() {
           : yd(screen.travel || 0)
       : held
         ? over
-          ? 'Overswing'
+          ? 'Overswing · ' + Math.round(meter * 100) + '%'
           : (training ? 'Practice' : 'Power') +
             '  ' +
-            percent(meter) +
+            Math.round(meter * 100) +
             '%' +
             (isPutt(ci) ? ' · ' + yd(puttYards(meter)) + ' flat' : '')
         : armed
@@ -2226,6 +2239,7 @@ function TV() {
           <div className="lie">
             {surface() === 'Tee' ? 'Tee box' : surface()}
             {surface() === 'Rough' && ' −' + roughLoss(ci) + '%'}
+            {!flight && preview?.lieLabel && ' · ' + preview.lieLabel}
           </div>
           <div className="club">
             <button hidden={onGreen} disabled={!myTurn()} aria-label="Previous club" onClick={() => change('prev')}>
@@ -2342,7 +2356,7 @@ async function init() {
     const render = await course(document.getElementById('course'))
     let previousFrame = performance.now()
     function tick(t) {
-      if (held) level = charge(t - held)
+      if (held) level = chargePower(t - held, ci, training)
       const phonePose =
         t - phonePoseAt <= phonePoseTimeout && !panel && !done && !flight && !held ? phoneBackswing : 0
       const frameMs = Math.max(0, t - previousFrame)

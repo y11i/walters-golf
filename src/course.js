@@ -2,11 +2,12 @@ import { equipmentMaterial } from './materials'
 import { effects } from './effects'
 import { models, loadModels } from './models'
 import * as T from 'three'
+import { stance } from './stance.js'
 import { golfer } from './golfer'
 import { golfBallMaterial } from './golfBall'
 import { landscape } from './landscape'
 import { alpineSky } from './sky'
-import { height, clamp, rad, holes } from './holes'
+import { height, clamp, rad, holes, crestHidesPin, lie } from './holes'
 import { sample, isPutt, cupRadius, cupDepth, ballRadius } from './physics'
 import { teeLift } from './clubs'
 import { contactMs, phoneContactMs, eventTime, playbackTime } from './shotTime.js'
@@ -18,7 +19,7 @@ const V = (...v) => new T.Vector3(...v)
 const openings = [
   [-39, 48, 24, 0, 7], // Mirror Lake
   [38, 62, 47, -21, 132], // Pine Bend
-  [-45, 74, 53, 36, 231], // Bear Creek
+  [-39, 78, 44, 16, 155], // Phillips Park
   [32, 24, 23, 0, 0], // Lookout Point
   [-34, 68, 54, -22, 130], // Split Rock
   [47, 71, 56, 12, 260], // Glacier Run
@@ -205,7 +206,10 @@ export async function course(el) {
     // Practice alongside the ball, perpendicular to the shot at every bearing.
     player.body.position.set(x, ground + 0.012, z)
     player.body.rotation.y = -a
-    player.body.translateX(-0.46 * (1 - addressMix))
+    // Limit the practice sidestep on steep banks to keep the ball within reach.
+    const lieSetup = stance(h, x, z, a)
+    const step = 0.46 * (1 - addressMix) / (1 + 4 * Math.abs(lieSetup.across))
+    player.body.translateX(-step)
     sun.position.set(x + 7, ground + 10, z + 4)
     sun.target.position.set(x, ground, z)
     receiver.visible = !done || D === 0
@@ -228,6 +232,7 @@ export async function course(el) {
       ci,
       liftAtTee,
       s.liveBackswing === null ? impact : -Infinity,
+      step > 0.001 ? stance(h, x, z, a, step) : lieSetup,
     )
     particles(f, impact, s.reduced)
     post.visible = tee
@@ -264,11 +269,26 @@ export async function course(el) {
     const back = V(-Math.sin(yaw), 0, Math.cos(yaw))
     const portrait = innerWidth <= 600,
       narrow = Math.max(1, 0.79 / camera.aspect)
-    const gap = (putt ? 5.3 + D * 0.28 : 6.86) * narrow
-    const up = (putt ? 2.5 + D * 0.235 : ci <= 2 ? 1.95 : 2.13) * (portrait ? 1.4 : 1)
-    const pitch = Math.atan2(up, gap) - (portrait ? 0.086 : innerHeight < 530 ? 0.157 : putt ? 0.176 : 0.19)
-    camera.position.copy(V(x, ground + up, z)).addScaledVector(back, gap)
-    let look = V(x, ground + up - Math.tan(pitch) * (gap + 10), z).addScaledVector(back, -10)
+    const onHill = h.crest && Math.abs(z - h.crest) < 94
+    const uneven = onHill || Math.abs(lieSetup.across) > 0.24 || Math.abs(lieSetup.along) > 0.24
+    const bunker = lie(h, x, z) === 'Sand'
+    const gap = (putt ? 5.3 + D * 0.28 : bunker ? 9.1 : uneven ? 8.4 : 6.86) * narrow
+    const eyeHeight = tee && h.teeDrop ? 2.68 : putt ? 2.5 + D * 0.235 : ci <= 2 ? 1.95 : 2.13
+    const behindBall = height(h, x + back.x * gap, z + back.z * gap)
+    const up = Math.max(eyeHeight * (portrait ? 1.4 : 1), behindBall - ground + 0.65)
+    // Look over the lip even when the camera itself is on lower ground.
+    let lift = up
+    if (bunker || uneven) {
+      for (let i = 1; i < 10; i++) {
+        const d = gap * i / 10
+        const lip = height(h, x + back.x * d, z + back.z * d) - ground
+        lift = Math.max(lift, lip * gap / d + 0.6)
+      }
+    }
+    const frame = bunker ? 0.16 : uneven ? 0.19 : portrait ? 0.086 : innerHeight < 530 ? 0.157 : putt ? 0.176 : 0.19
+    const pitch = Math.atan2(lift, gap) - frame
+    camera.position.copy(V(x, ground + lift, z)).addScaledVector(back, gap)
+    let look = V(x, ground + lift - Math.tan(pitch) * (gap + 10), z).addScaledVector(back, -10)
     if (follow) {
       const travel = Math.hypot(f.end.x - x, f.end.z - z),
         chase = Math.min(20, 7 + travel * 0.065) * narrow
@@ -476,7 +496,7 @@ export async function course(el) {
     const pinScreen = V(px, height(h, px, pz) + (pin.visible ? 4.2 : 0.18), pz).project(camera)
     return {
       heading: Math.atan2(look.x - camera.position.x, camera.position.z - look.z) / rad,
-      behind: pinScreen.z > 1 || Math.abs(pinScreen.x) > 1 || Math.abs(pinScreen.y) > 1,
+      behind: crestHidesPin(h, camera.position) || pinScreen.z > 1 || Math.abs(pinScreen.x) > 1 || Math.abs(pinScreen.y) > 1,
       left: (pinScreen.x + 1) * 50,
       top: (1 - pinScreen.y) * 50,
       travel: Math.hypot(p.x - x, p.z - z),

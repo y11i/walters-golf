@@ -63,7 +63,39 @@ export function golfer(scene, ballMaterial) {
   grip.material.color.set(0x39534f)
   grip.material.map = wrap
   shaft.material.metalness = 0.32
-  const animate = (t, theta, visible, ci, liftAtTee, impact) => {
+  // Shoes share one mesh with the trousers. Fit a plane under each sole,
+  // blending back to the moving hips above the knees. Keep the bind mesh intact.
+  const bind = legs.geometry.attributes.position
+  legs.geometry = legs.geometry.clone()
+  const posed = legs.geometry.attributes.position
+  function plantFeet(setup) {
+    const c = Math.cos(legs.rotation.y), s = Math.sin(legs.rotation.y)
+    const ground = (x, z) => setup.turf(
+      legs.position.x + c * x + s * z, legs.position.z - s * x + c * z,
+    )
+    const feet = [-0.193, 0.193].map(z => {
+      const dx = (ground(-1.08, z) - ground(-1.44, z)) / 0.36
+      const dz = (ground(-1.26, z + 0.09) - ground(-1.26, z - 0.09)) / 0.18
+      const tilt = new T.Quaternion().setFromUnitVectors(up, V(-dx, 1, -dz).normalize())
+      return { z, y: ground(-1.26, z), tilt }
+    })
+    // Rigid shoes pivot about the sole. Flex the lower leg toward the ankle
+    // rather than shearing the toes down a steep bunker face.
+    const v = V()
+    for (let i = 0; i < bind.count; i++) {
+      const x = bind.getX(i), y = bind.getY(i), z = bind.getZ(i)
+      const foot = feet[Number(z > 0)]
+      v.set(x + 1.26, Math.min(y, 0.17), z - foot.z).applyQuaternion(foot.tilt)
+      const bend = T.MathUtils.smoothstep(y, 0.17, 0.66)
+      posed.setXYZ(i,
+        T.MathUtils.lerp(v.x - 1.26, x, bend),
+        T.MathUtils.lerp(v.y + foot.y + Math.max(0, y - 0.17), y + setup.level, bend),
+        T.MathUtils.lerp(v.z + foot.z, z, bend),
+      )
+    }
+    posed.needsUpdate = true
+  }
+  const animate = (t, theta, visible, ci, liftAtTee, impact, setup) => {
     body.visible = visible
     if (!visible) return
     freeHand.visible = false
@@ -76,13 +108,15 @@ export function golfer(scene, ballMaterial) {
     const turn = -theta * 0.53
     legs.rotation.y = turn * 0.23
     legs.position.set(
-      0.135 + 1.407 * (Math.cos(turn * 0.23) - 1),
+      0.135 + setup.shift + 1.407 * (Math.cos(turn * 0.23) - 1),
       0,
       -1.407 * Math.sin(turn * 0.23) - sweep * 0.05,
     )
+    plantFeet(setup)
+    const incline = Math.atan(setup.along), side = Math.atan(setup.across)
     // Lean from the hips, keeping the head seated on the shirt through the shoulder turn.
-    polo.rotation.set(-sweep * 0.13, turn, -0.433 + lift * 0.045, 'YZX')
-    const waist = V(-1.275, 0.75 + breath * 0.5, -sweep * 0.05)
+    polo.rotation.set(-sweep * 0.13 + incline * 0.48, turn, -0.433 + side * 0.35 + lift * 0.045, 'YZX')
+    const waist = V(-1.275 + setup.shift, 0.75 + setup.level + breath * 0.5, -sweep * 0.05)
     polo.position.copy(waist).add(V(0, 0.288, 0).applyQuaternion(polo.quaternion))
     head.position.copy(polo.position).add(V(0.119, 0.598 + breath * 0.5, 0).applyQuaternion(polo.quaternion))
     // Face the ball at address and follow the shot through the finish.
@@ -100,7 +134,16 @@ export function golfer(scene, ballMaterial) {
     const end = hands
       .clone()
       .add(V(0.666 * Math.cos(hinge), -0.858 * Math.cos(hinge), 1.086 * Math.sin(hinge) + addressZ - 0.008))
-    club.rotation.x = -hinge
+    // Keep the shaft connected as the golfer reaches down or chokes up.
+    // The club follows the turf near impact, then swings clear of the bank.
+    const low = 1 - T.MathUtils.smoothstep(Math.abs(theta), 0.12, 0.85)
+    const clubGround = setup.turf(end.x + 0.105, end.z)
+    hands.x += setup.shift * (1 - 0.32 * low)
+    end.x += setup.shift * (1 - low)
+    hands.y += setup.level - 0.32 * (setup.level - setup.turf(0, 0)) * low
+    end.y += T.MathUtils.lerp(setup.level, clubGround, low)
+    club.rotation.set(-hinge + incline * low, 0, side * low)
+    end.y -= 0.105 * Math.sin(side * low)
     const socket = V(-0.045, 0.065, 0).applyQuaternion(club.quaternion).add(end)
     const dir = socket.clone().sub(hands).normalize()
     joint(shaft, hands, socket)
@@ -116,6 +159,8 @@ export function golfer(scene, ballMaterial) {
     body.visible = freeHand.visible = true
     for (const head of heads) head.visible = false
     shaft.visible = grip.visible = false
+    posed.copyArray(bind.array)
+    posed.needsUpdate = true
     legs.rotation.y = 0
     legs.position.set(0, 0, 0)
     polo.position.set(-1.39, 1.047 + nod * 0.008, 0)

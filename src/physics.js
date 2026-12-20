@@ -1,6 +1,7 @@
+import { stance, lieLaunch, lieLabel } from './stance.js'
 import { forest } from './forest.js'
 import { Vector3 } from 'three'
-import { rightLane, height, lie, clamp, rad, center, pinDistance, pinBearing } from './holes.js'
+import { rightLane, height, lie, terrainLie, outOfBounds, clamp, rad, center, pinDistance, pinBearing } from './holes.js'
 
 import { clubs, bag, range, isPutt, putter, puttYards } from './clubs.js'
 export { clubs, bag, range, isPutt }
@@ -9,19 +10,21 @@ export function caddie(h, x, z) {
   const surface = lie(h, x, z),
     d = pinDistance(h, x, z),
     choices = bag(surface)
-  const goal = d / (surface === 'Green' ? 0.9 : 0.94)
+  const uphill = h.climb && d > 35 ? Math.max(0, height(h, 0, 0) - height(h, x, z)) : 0
+  // Allow for the earlier landing and shorter rollout on the uphill approach.
+  const goal = (d + 1.5 * uphill) / (surface === 'Green' ? 0.9 : 0.94)
   let ci = choices[0]
   for (const i of choices) if (range(i, surface) >= goal && range(i, surface) < range(ci, surface)) ci = i
   if (surface === 'Fringe') ci = d > 10 && d <= 18 ? 13 : putter
   // Leave a wedge in when a full recovery would finish in the water.
-  const creek = h.name === 'Bear Creek' && surface === 'Rough' && d < 260
   const pond = h.elbow && surface !== 'Tee' && d < 352 && z > 160 && d > range(1, surface) + 3
-  if (pond || (creek && d > range(1, surface) + 3)) {
+  const inlet = h.name === 'Summit Club' && surface === 'Rough' && d > range(1, surface) && d < 265
+  if (pond || inlet) {
     const layup = choices.find((i) => range(i, surface) < d - 90)
     if (layup !== undefined) ci = layup
   }
   if (h.name === 'Split Rock' && surface === 'Tee') ci = 3
-  const targetZ = Math.max(0, z - 255)
+  const targetZ = Math.max(0, z - (h.teeDrop && surface === 'Tee' ? 320 : 255))
   const bearing = pinBearing(h, x, z)
   const layupZ = z - range(ci, surface)
   const route = pond && layupZ > 60
@@ -44,12 +47,26 @@ function canDrop(h, p, velocity, rolling) {
   const offset = Math.abs(dx * velocity.z - dz * velocity.x) / (speed * captureRadius)
   return speed < 1.87 + 0.30 * Math.max(0, 1 - offset ** 2)
 }
-const drag = { Green: 0.68, Fringe: 1.72, Tee: 2.35, Fairway: 1.97, Rough: 5.85, Sand: 14 }
+const drag = { Green: 0.68, Fringe: 1.72, Tee: 2.35, Fairway: 2.1, Rough: 9.5, Sand: 14 }
 // Preserve the familiar break over a given putting distance as the green
 // gets faster. The ratio of slope acceleration to friction sets that curve.
 const greenSlopeFactor = drag.Green / 0.86
 const dt = 1 / 120,
   g = 10.73
+// Rolling resistance acts every step, including when the ball crosses a cut.
+// Tall grass dissipates speed quickly. The green keeps its fixed putt scale.
+const grassDrag = { Fairway: 0.025, Fringe: 0.045, Rough: 0.32, Tee: 0.025, Sand: 0.45 }
+function rollForces(surface, grade2, speed2) {
+  if (surface === 'Green') return { gravity: g * greenSlopeFactor, friction: drag.Green }
+  const normal = 1 / Math.sqrt(1 + grade2)
+  // Some of the energy going downhill goes into rotation (solid sphere).
+  const gravity = (5 / 7) * g * normal * normal
+  // As a fairway roll dies, the grass can hold the ball against a moderate
+  // slope. Faster rolls still carry their momentum through the same patch.
+  const grip = surface === 'Fairway' ? 0.85 / (1 + speed2 * 2) : 0
+  const friction = ((drag[surface] || 4) + grip + (grassDrag[surface] || 0) * speed2) * normal
+  return { gravity, friction }
+}
 // Use the same local slope for the putting dial and rolling acceleration.
 export function gradient(h, x, z) {
   return [
@@ -71,14 +88,18 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
     putt = isPutt(ci),
     distance = putt ? puttYards(power) : range(ci, start) * power
   const loft = (clubs[ci][2] + (ci <= 2 ? 3 : 0)) * rad,
-    dir = pinBearing(h, x, z) + angle * rad
+    aim = pinBearing(h, x, z) + angle * rad
+  const setup = putt || start === 'Tee' ? null : stance(h, x, z, aim)
+  const launch = setup && lieLaunch(setup, loft)
+  const dir = aim + (launch?.turn ?? 0)
+  const pitch = launch?.pitch ?? loft
   // Woods lose horizontal speed to drag over their longer flights.
   const carry = distance * (ci <= 2 ? 0.897 : ci === 13 ? 0.65 : ci < 7 ? 0.929 : ci < 10 ? 0.937 : 0.946)
-  const speed = putt ? Math.sqrt(2 * drag.Green * distance) : Math.sqrt((carry * g) / Math.sin(2 * loft))
+  const speed = putt ? Math.sqrt(2 * drag.Green * distance) : Math.sqrt((carry * (launch?.carry ?? 1) * g) / Math.sin(2 * pitch))
   const velocity = new Vector3(
-    Math.sin(dir) * Math.cos(loft),
-    Math.sin(loft),
-    -Math.cos(dir) * Math.cos(loft),
+    Math.sin(dir) * Math.cos(pitch),
+    Math.sin(pitch),
+    -Math.cos(dir) * Math.cos(pitch),
   ).multiplyScalar(speed)
   const p = new Vector3(x, height(h, x, z), z),
     path = [p.clone()],
@@ -95,14 +116,16 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
     penalty = '',
     surface = start,
     treeHit = null
-  for (let i = 1; i <= 2400; i++) {
+  for (let i = 1; i <= 4800; i++) {
     const prev = p.clone()
     if (rolling) {
-      const friction = drag[surface] || 4
       const [slopeX, slopeZ] = gradient(h, p.x, p.z)
-      const slopeGravity = surface === 'Green' ? g * greenSlopeFactor : g
-      velocity.x -= clamp(slopeX * slopeGravity, -0.95, 0.95) * dt
-      velocity.z -= clamp(slopeZ * slopeGravity, -0.95, 0.95) * dt
+      const grade2 = slopeX * slopeX + slopeZ * slopeZ
+      // Horizontal component of gravity projected onto the local ground plane.
+      // Keep the existing putting calibration on greens.
+      const { gravity: slopeGravity, friction } = rollForces(surface, grade2, velocity.lengthSq())
+      velocity.x -= slopeX * slopeGravity * dt
+      velocity.z -= slopeZ * slopeGravity * dt
       // Integrate the mean speed over the step, including the final partial step.
       const before = velocity.length()
       const next = Math.max(0, before - friction * dt)
@@ -138,7 +161,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
       }
     }
     const ground = height(h, p.x, p.z)
-    surface = lie(h, p.x, p.z)
+    surface = h.obAtRest ? terrainLie(h, p.x, p.z) : lie(h, p.x, p.z)
     if (rolling || p.y <= Math.max(ground, 0)) {
       p.y = Math.max(ground, 0)
       if (surface === 'Water' || surface === 'Out') {
@@ -150,13 +173,18 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
         impacts.push({ index: i, surface })
         const soft = surface === 'Sand' || surface === 'Rough'
         const bounce = surface === 'Sand' ? 0.035 : surface === 'Rough' ? 0.095 : ci < 3 ? 0.215 : 0.181
-        velocity.y *= -bounce
+        // Resolve impact normal to the turf, preserving the tangential part
+        // separately. This lets a downhill bounce skip and a bank kick sideways.
+        const [gx, gz] = gradient(h, p.x, p.z)
+        const normal = new Vector3(-gx, 1, -gz).normalize()
+        const incoming = Math.min(0, velocity.dot(normal))
+        velocity.addScaledVector(normal, -incoming)
         // Turf absorbs most of the energy on the first landing. Later skips
         // preserve forward momentum instead of applying the first loss again.
         const retention = soft
           ? surface === 'Sand'
             ? 0.055
-            : 0.14
+            : 0.065
           : impacts.length > 1
             ? 0.73
             : ci === 13
@@ -166,9 +194,11 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
                 : ci < 7
                   ? 0.174
                   : 0.16
-        velocity.x *= retention
-        velocity.z *= retention
-        if (velocity.y < 1.14 || impacts.length >= 3 || soft) {
+        velocity.multiplyScalar(retention)
+        const rebound = -incoming * bounce
+        if (rebound >= 1.14 && impacts.length < 3 && !soft) {
+          velocity.addScaledVector(normal, rebound)
+        } else {
           rolling = true
           velocity.y = 0
           rollStart = i
@@ -222,13 +252,19 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
         }
         break
       }
-      if (rolling && velocity.length() < 0.007) {
-        path.push(p.clone())
-        break
+      if (rolling && velocity.lengthSq() < 0.007 ** 2) {
+        // A ball that slows to a stop going uphill can reverse on a steep bank.
+        const grade = Math.hypot(...gradient(h, p.x, p.z))
+        const { gravity, friction } = rollForces(surface, grade * grade, 0)
+        if (gravity * grade <= friction) {
+          path.push(p.clone())
+          break
+        }
       }
     }
     path.push(p.clone())
   }
+  if (h.obAtRest && !penalty && !sink && outOfBounds(h, p.x, p.z)) penalty = 'Out'
   // Give rolling its own playback clock so lower friction never makes
   // putts look slower or stretches the aerial part of a drive.
   const rollAt = rollStart ?? path.length - 1
@@ -237,7 +273,7 @@ export function simulate(h, x, z, angle, ci, power, capture = true, [windSpeed, 
   const dur = Math.max(220, airTime + rollTime)
   // Score to the pin even when the visible ball rests against the liner.
   if (sink) p.set(h.pinX ?? 0, p.y, h.pinZ ?? 0)
-  return { path, impacts, dur, putt, penalty, sink, cupAt, end: p, dir, treeHit, rollAt, airTime }
+  return { path, impacts, dur, putt, penalty, sink, cupAt, end: p, dir, treeHit, rollAt, airTime, lieLabel: setup ? lieLabel(setup) : '' }
 }
 // Use exactly the simulated flight through first contact. Truncate putting
 // paths here so neither the map nor the scout camera can reveal the break.
@@ -257,7 +293,7 @@ export function shotGuide(h, x, z, angle, ci, power) {
   const last = f.impacts[0]?.index ?? f.path.length - 1
   const path = f.path.slice(0, last + 1)
   const landing = path[last]
-  return { power, path, landing, carry: Math.hypot(landing.x - x, landing.z - z) }
+  return { power, path, landing, lieLabel: f.lieLabel, carry: Math.hypot(landing.x - x, landing.z - z) }
 }
 export function sample(f, u) {
   if (u >= 1) return f.path.at(-1).clone()
@@ -296,7 +332,7 @@ export function targetPower(h, x, z, angle, ci) {
   if (D > range(ci, surface) * 1.42) return 2
   let lo = 0,
     hi = 1
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 12; i++) {
     const p = i ? (lo + hi) / 2 : 1
     const { end } = predictShot(h, x, z, angle, ci, p)
     if (progress(end) < D) {

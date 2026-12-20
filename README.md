@@ -1,6 +1,6 @@
 # Walter’s Golf
 
-A nine-hole round for one to four players through an alpine resort. Par 36, 3,094 yards. Play with a keyboard, mouse, touchscreen or paired motion controller. The game stores local rounds after each shot, including the current scorecard, in the playing browser. A completed solo round sets a local personal best.
+A nine-hole round for one to four players through an alpine resort. Par 35, 3,023 yards. Play with a keyboard, mouse, touchscreen or paired motion controller. The game stores local rounds after each shot, including the current scorecard, in the playing browser. A completed solo round sets a local personal best.
 
 ## Start a game
 
@@ -23,6 +23,8 @@ Scan the opening screen’s QR code with your phone, tap **Enable motion**, and 
 For button and keyboard swings, the meter accelerates to 100% in 1.35 seconds and stays full as power builds beyond it. Practice uses the same timing. Putts use a steady 1.9-second meter. The bar turns red when an overswing can affect your aim. Through 105% your aim stays true before wind and terrain effects. Above 105%, extra power adds a random left or right miss, up to 4° at 110% and 8° at 115%. Each shot and practice swing gets its own result. Power sweeps back down if you keep holding. Practice holds at the maximum and leaves a white mark. Putts stop at 100% with no random miss. The red pointer estimates the power to reach pin depth. Allow for wind and the green's break. When the pin is beyond the selected club, use the map to place a drive or lay up. Practice uses the same simulation and reports the predicted distance or hazard. Desktop sound starts after your first key or pointer input.
 
 In the rough, woods lose 30% of their stock distance, irons lose 25%, and wedges and chips lose 15%. The lie label shows the current reduction. The club yardages and shot guides already include it.
+
+On sloping lies, the stance and shot follow the terrain. An uphill stance adds loft and costs carry. A downhill stance lowers the flight. For the right-handed golfer, a ball above the feet tends left and a ball below the feet tends right. The shot preview includes these effects. Rough absorbs most of the first landing. Fairway grass slows the ball progressively, while greens allow longer rolls. On Glacier Run only, the ball can bounce or roll back in bounds before it stops. Water still counts on contact.
 
 The white dots follow the projected shot through the air to first contact. They use the red pointer's power, or full power when the pin is out of reach. Charging a real shot updates the line. Practice swings leave the line and landing zone at the target power. The side view above the club shows the same arc, power and carry to first contact. The gold dot marks the landing. Rollout can take the ball farther. Press C or tap View to scout the landing area. The dots, carry readout, practice distance, map and red pointer assume calm air. Wind affects the live ball in flight. Use the arrow to judge direction and speed. Above 105%, the line shows the center of the possible shots before the random miss is drawn.
 
@@ -89,12 +91,12 @@ Each hole has original terrain and hazards. The following real holes informed sp
 
 | Hole | Par | Yards | Design reference |
 | --- | ---: | ---: | --- |
-| 1 · Mirror Lake | 3 | 155 | [Augusta National 12](https://shop.masters.com/details.aspx?cat=24&pn=MSTRI094) inspired the broad, shallow target beyond water and its bridge. |
+| 1 · Mirror Lake | 3 | 155 | Water runs along the left. A wide apron lets a short iron bounce onto the green. |
 | 2 · Pine Bend | 4 | 348 | The grouped bunkers on [St Andrews 16](https://www.theopen.com/st-andrews-150th-open/course-guide) encourage a safer route on the left. |
-| 3 · Bear Creek | 5 | 498 | A bending fairway turns back to cross a creek, inspired by the routing of [Amen Corner](https://www.masters.com/pdf/ANGC_CourseMap2025.pdf). |
+| 3 · Phillips Park | 4 | 448 | Based on [Phillips Park #16 in Aurora](https://parbookgolf.com/golf-courses/phillips-park-golf-course-aurora-il#hole-16). The [tee and approach photos](https://www.golfscout.net/golf-holes/phillips-park-golf-course-aurora-illinois#hole-16) informed the hollow, left cart path, trees and paired right bunkers. The elevated tee overlooks a valley. The ridge hides the flag from the tee and from short drives. The landing area is tighter and the climb and bunker depth are tuned for play. |
 | 4 · Lookout Point | 3 | 107 | [Pebble Beach 7](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf) supplied the short blue-tee yardage for a windy downhill wedge. |
 | 5 · Split Rock | 4 | 388 | The [Pebble Beach 8 gold tees](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf) inspired a placement shot before a carry over an inlet. |
-| 6 · Glacier Run | 5 | 559 | A broad left fairway curves right around the lake. Carry the wooded corner from the tee to reach a narrower right fairway, or cross the water on your second shot. |
+| 6 · Glacier Run | 5 | 538 | A prevailing tailwind favors the right ridge carry. A broad left fairway curves right around the lake. Carry the wooded corner from the tee to reach a narrower right fairway, or cross the water on your second shot. |
 | 7 · Lodge Lane | 4 | 371 | A shallow green, front bunker and stone wall recall the [Road Hole](https://www.theopen.com/st-andrews-150th-open/course-guide). |
 | 8 · Kingfisher Isle | 3 | 137 | The original game's island challenge draws on the [Sawgrass 17 yardage book](https://tpc.com/sawgrass/wp-content/uploads/sites/51/2020/07/2019-Rory-PS-Yardage-Book-1-1.pdf#page=45). |
 | 9 · Summit Club | 5 | 531 | A sweeping lakeside finish takes its yardage from the [Pebble Beach 18 gold tees](https://www.pebblebeach.com/content/uploads/PebbleBeach-Scorecard.pdf). |

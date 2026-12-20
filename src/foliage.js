@@ -79,6 +79,12 @@ function shrub(c, n) {
     }
   }
 }
+function oak(c, n) {
+  c.fillStyle = '#524333'
+  c.fillRect(n * 0.48, n * 0.49, n * 0.04, n * 0.51)
+  c.scale(1, 0.69)
+  shrub(c, n)
+}
 // Crossed alpha-tested planes retain depth writes and do not need transparency sorting.
 export function cards(kind) {
   const bush = kind === 'shrub' || kind === 'bush',
@@ -88,7 +94,7 @@ export function cards(kind) {
     idx = []
   for (let j = 0; j < planes; j++) {
     const angle = (Math.PI * j) / planes,
-      w = bush ? 1.13 : 0.257,
+      w = bush ? 1.13 : kind === 'oak' ? 0.41 : 0.257,
       dx = w * Math.cos(angle),
       dz = w * Math.sin(angle)
     const mid = (j % 2 ? 1 : -1) * (bush ? 0.15 : 0.009)
@@ -117,8 +123,9 @@ export function cards(kind) {
   g.setIndex(idx)
   return g
 }
-let pineMap, leafMap, granite
+let pineMap, oakMap, leafMap, granite
 export function material(kind) {
+  if (kind === 'oak') return new T.MeshBasicMaterial({ map: oakMap ??= texture(512, oak), alphaTest: 0.47, side: T.DoubleSide })
   if (['pine', 'fir', 'shrub', 'bush'].includes(kind)) {
     const tree = kind === 'pine' || kind === 'fir'
     const map = tree ? (pineMap ??= texture(1024, pine)) : (leafMap ??= texture(512, shrub))

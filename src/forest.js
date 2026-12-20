@@ -18,9 +18,9 @@ export function forest(h) {
     if (y < 0.8 || (Math.abs(x - hx) < 20 && Math.abs(z - hz) < 34)) return
     const color = [0xc4eeff, 0xd2fbc7, 0xbce7eb, 0x92bbcf, 0xe6fa97, 0x85c1b0][Math.floor(rnd() * 6)]
     const close = Math.abs(x - center(h, z)) < 34 || (Math.abs(z) < 31 && Math.abs(x) < 48)
-    const tree = { x, y, z, k, color, kind: close ? 'fir' : 'pine', yaw: rnd() * 6 }
+    const tree = { x, y, z, k, color, kind: h.parkland ? 'oak' : close ? 'fir' : 'pine', yaw: rnd() * 6 }
     trees.push(tree)
-    const r = 0.29 * k + 0.05
+    const r = (h.parkland ? 0.48 : 0.29) * k + 0.05
     for (let i = cell(x - r); i <= cell(x + r); i++)
       for (let j = cell(z - r); j <= cell(z + r); j++) {
         const id = key(i, j)
@@ -36,7 +36,11 @@ export function forest(h) {
     if (Math.abs(x) < 23 && z > -70 && z < 0) continue
     pine(x, z, 6 + rnd() * 13)
   }
-  for (const k of [-1, 1])
+  if (h.parkland) {
+    // One tall oak to the right of the hollow, with a line of trees up the left bank.
+    pine(23, h.length - 66, 19)
+    for (let z = 48; z < 345; z += 24) pine(center(h, z) - 26 - rnd() * 6, z, 13 + rnd() * 6)
+  } else for (const k of [-1, 1])
     for (let i = 0; i < 6; i++) pine(k * (14 + rnd() * 10), h.length - 15 - rnd() * 28, 7 + rnd() * 8)
   if (h.elbow) {
     // Low clusters beneath the carry, taller trees beyond the right lane.
@@ -58,7 +62,10 @@ export function forest(h) {
         dz = p.z - tree.z,
         r = Math.hypot(dx, dz)
       const trunk = r < tree.k * 0.025 + 0.055
-      if (trunk || (f > 0.15 && r < tree.k * 0.265 * (1 - f))) {
+      const crown = tree.kind === 'oak'
+        ? (r / (0.44 * tree.k)) ** 2 + ((f - 0.69) / 0.31) ** 2 < 1
+        : f > 0.15 && r < tree.k * 0.265 * (1 - f)
+      if (trunk || crown) {
         return { nx: dx / (r || 1), nz: dz / (r || 1), trunk }
       }
     }

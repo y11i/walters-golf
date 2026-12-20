@@ -10,14 +10,15 @@ export const holes = [
     wind: [4, 65],
     green: [22, 11],
     contour: [-1.6, -0.4, 1.15, 0, 1.2],
-    lakes: [[1, 70, 78, 57, -0.14]],
+    width: 18,
+    lakes: [[-61, 71, 46, 55]],
     sand: [
-      [-13, 10, 8, 4, -0.48],
+      [-21, 13, 6, 4, -0.48],
       [13, -11, 8, 4, 0.2],
-      [15, 8, 6, 4],
+      [23, 9, 5, 4],
     ],
     lodge: [44, -23],
-    hint: 'Carry the lake between the front bunkers. The green is wide but shallow.',
+    hint: 'Keep the lake on your left. Land short and let the ball run onto the wide green.',
   },
   {
     name: 'Pine Bend',
@@ -41,28 +42,28 @@ export const holes = [
     hint: 'Aim left of the lake. A shorter drive leaves more room before the staggered bunkers.',
   },
   {
-    name: 'Bear Creek',
-    par: 5,
-    length: 498,
-    rise: 15,
-    bend: 48,
-    turn: -4,
+    name: 'Phillips Park',
+    par: 4,
+    length: 448,
+    rise: 5,
+    teeDrop: 19,
+    crest: 214,
+    climb: 15,
+    parkland: true,
+    bend: 18,
+    turn: 4,
     width: 14,
-    wind: [5, 155],
-    green: [13, 13],
-    contour: [-1.25, 1.35, 0.95, -1.35, -1.2],
-    lakes: [
-      [-36, 215, 60, 164, 0.12],
-      [0, 48, 54, 22, 0.28],
-    ],
+    wind: [6, 155],
+    green: [10, 14],
+    contour: [-1.25, -1.55, 0.95, -1.35, -1.2],
+    lakes: [],
     sand: [
-      [65, 232, 9, 31, 0.17],
-      [17, -10, 9, 4, -0.55],
-      [-14, 6, 6, 8],
-      [33, 115, 7, 14, -0.3],
+      [17, 4, 7, 11, 0.16],
+      [18, 28, 8, 10, 0.38],
     ],
-    lodge: [-46, -33],
-    hint: 'Follow the bend to the right, then turn left across the creek.',
+    bunkerDepth: 1.65,
+    lodge: [-78, 385],
+    hint: 'Drive just right of center to clear the rise and see the flag. Stay left of the twin bunkers.',
   },
   {
     name: 'Lookout Point',
@@ -113,8 +114,9 @@ export const holes = [
     length: 538,
     rise: 12,
     elbow: [-78, 264],
+    obAtRest: true,
     width: 19,
-    wind: [6, 195],
+    wind: [6, 15], // Favor the right ridge carry while keeping the usual gust range.
     green: [17, 11],
     contour: [1.5, 1.3, 0.65, -1.4, 1.45],
     lakes: [
@@ -232,6 +234,7 @@ export function center(h, z) {
   return h.bend * Math.sin(t) + h.turn * Math.sin(2 * t)
 }
 export function shore(h, x, z) {
+  if (!h.lakes.length) return 1000 // Keep the terrain shader’s shore attribute finite.
   let edge = Infinity
   for (const b of h.lakes) edge = Math.min(edge, ellipse(x, z, b))
   edge += 1.35 * Math.sin(x * 0.109 + z * 0.07) + 0.7 * Math.sin(z * 0.24 - x * 0.17)
@@ -248,7 +251,7 @@ export function bunker(h, x, z) {
 export function greenEdge(h, x, z) {
   return ellipse(x, z, [0, 0, ...h.green]) + 0.62 * Math.cos(x * 0.29 + z * 0.24) + 0.65 * Math.sin(z * 0.4)
 }
-// Negative inside the staked cut. Only ground contact costs a stroke.
+// Negative inside the staked cut. Glacier Run scores this boundary at rest.
 export function boundary(h, x, z) {
   if (!h.elbow) return 100
   // A wooded ridge guards the carry to the right landing shelf.
@@ -259,14 +262,24 @@ export function rightLane(z) {
 }
 export function fairway(h, x, z) {
   const half = (h.width ?? 12) + 2.5 * Math.sin(z * 0.055) + 2 * Math.sin(z * 0.025 + 1.8)
+  if (h.parkland) {
+    // Phillips Park opens up beyond the tee hollow, then pinches at driver distance.
+    const neck = 4 * smooth(1 - Math.abs(z - 145) / 54)
+    return Math.max(Math.abs(x - center(h, z)) - half + neck, -z - 5, z - h.length + 90)
+  }
   const main = Math.max(Math.abs(x - center(h, z)) - half, -z - 5, z - h.length + 26)
   if (!h.elbow) return main
   const right = Math.max(Math.abs(x - rightLane(z)) - 14 - 3 * Math.cos(z / 21), -z, z - 257)
   return Math.min(Math.max(main, z - 450), right, ellipse(x, z, [58, 248, 17, 33]),
     ellipse(x, z, [-36, 436, 21, 32, 0.24]))
 }
+export function outOfBounds(h, x, z) {
+  return boundary(h, x, z) < 0 || Math.abs(x) > 95 || z < -48 || z > h.length + 33
+}
 export function lie(h, x, z) {
-  if (boundary(h, x, z) < 0 || Math.abs(x) > 95 || z < -48 || z > h.length + 33) return 'Out'
+  return outOfBounds(h, x, z) ? 'Out' : terrainLie(h, x, z)
+}
+export function terrainLie(h, x, z) {
   if (shore(h, x, z) < 0) return 'Water'
   if (Math.abs(x) < 6 && Math.abs(z - h.length) < 5) return 'Tee'
   if (bunker(h, x, z) < 0) return 'Sand'
@@ -312,11 +325,39 @@ export function height(h, x, z) {
     const shelf = smooth((z - h.length + 23) / 20)
     y = Math.min(y, 2.2 + h.rise * shelf + outer * 5 + smooth((-z - 25) / 68) * 9)
   }
+  // Keep the back tee level, then descend into the hollow before the fairway starts.
+  if (h.teeDrop) y += h.teeDrop * (1 - smooth((h.length - z - 6) / 78))
+  // The drive crosses a valley, then a ridge high enough to hide the flag from the back tee.
+  if (h.crest) {
+    const span = z > h.crest ? 80 : 76
+    y += (26.8 - y) * smooth(1 - Math.abs(z - h.crest) / span) * smooth((116 - laneDistance) / 83)
+  }
+  // Most of the climb comes on the approach.
+  const climb = h.climb ?? 0
+  if (climb) {
+    y += climb * smooth((230 - z) / 222) ** 1.35
+    // The approach bunker sits below a steep right bank. Keep the green-side trap level.
+    const bankSpan = smooth((z - 16) / 10) * smooth((56 - z) / 20)
+    const shoulder = smooth((x - 3) / 5) * smooth((13 - x) / 5)
+    const drop = smooth((x - 8) / 9) * smooth((55 - x) / 24)
+    y += bankSpan * (0.6 * shoulder - 2.6 * drop)
+    // Lower the front lip so the sand face reads from the fairway.
+    y -= 1.4 * smooth((x - 5) / 12) * smooth(1 - Math.abs(z - 39) / 24)
+  }
   // Blend outside the putting surface, including the wider sides of an oval green.
-  if (r < 34) y += (2.2 + greenRise(h, x, z) - y) * smooth((10 - greenEdge(h, x, z)) / 9)
+  if (r < 34) y += (2.2 + climb + greenRise(h, x, z) - y) * smooth((10 - greenEdge(h, x, z)) / 9)
   y = Math.max(1.1, y)
-  y -= 0.5 * smooth(-bunker(h, x, z) / 2.6)
+  y -= (h.bunkerDepth ?? 0.5) * smooth(-bunker(h, x, z) / 2.6)
   return Math.min(y, bank * (0.6 + 0.65 * smooth(v))) * (0.93 + 0.07 * smooth(bank / 5))
+}
+
+// Match the floating yardage marker to the flag’s sightline over the fairway hill.
+export function crestHidesPin(h, eye) {
+  if (!h.crest || eye.z <= h.crest) return false
+  const x = h.pinX ?? 0, z = h.pinZ ?? 0
+  const t = (h.crest - z) / (eye.z - z)
+  const top = height(h, x, z) + 4
+  return height(h, x + (eye.x - x) * t, h.crest) > top + (eye.y - top) * t
 }
 
 // Keep terrain in world coordinates. Only the target moves.

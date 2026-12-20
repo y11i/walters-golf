@@ -15,7 +15,7 @@ void main(){
 }`
 const fragmentShader = `
 varying float ob; varying vec3 p; varying vec2 downhill; varying vec4 zone; varying float light;
-uniform vec2 pin; uniform vec4 putting; uniform sampler2D shade; uniform float lengthZ;uniform float warm;
+uniform bool parkland; uniform vec2 pin; uniform vec4 putting; uniform sampler2D shade; uniform float lengthZ;uniform float warm;
 float hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float noise(vec2 p){
   vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
@@ -41,6 +41,11 @@ void main(){
   col=mix(vec3(.74,.633,.399)+grain,col,smoothstep(.35,1.35,l));
   col=mix(col,vec3(.16,.435,.18)+broad+grain,1.-smoothstep(-.4,0.,ob));
   col=mix(col,vec3(.99,.98,.90),1.-smoothstep(.23,.51,abs(ob)));
+  if(parkland){
+    // The cart path crosses the tee hollow, then hugs the left bank.
+    float pathX=-24.+19.*sin(p.z*.007)+3.*sin(p.z*.033)+35.*smoothstep(367.,430.,p.z);
+    col=mix(col,vec3(.62,.61,.54)+grain,1.-smoothstep(1.15,1.35,abs(p.x-pathX)));
+  }
   col*=.75+light*.31;
   vec2 st=(q+vec2(130.,110.))/vec2(260.,lengthZ+175.);
   col*=texture2D(shade,st).rgb;
@@ -99,6 +104,7 @@ function terrain(scene, h, putting) {
       new T.ShaderMaterial({
         uniforms: {
           putting: { value: putting },
+          parkland: { value: !!h.parkland },
           shade: { value: shade },
           warm: { value: h.dusk || 0 },
           pin: { value: new T.Vector2(h.pinX,h.pinZ) },
@@ -159,6 +165,7 @@ export function landscape(scene, h) {
     bush: cards('bush'),
     pine: cards('pine'),
     fir: cards('fir'),
+    oak: cards('oak'),
     chalet: models.Clubhouse.clone(),
     box: new T.BoxGeometry(),
     stone: models.Granite.clone(),
@@ -243,15 +250,12 @@ export function landscape(scene, h) {
   }
   for (let k of [-1, 1]) {
     for (let i = 0; i < 5; i++) flowers(k * (7 + rnd() * 4), h.length - 5 - i * 1.9, 2, 42)
-    for (let i = 0; i < 7; i++) flowers(k * (23 + rnd() * 4), -14 + i * 4, 3, 50)
+    if (!h.parkland) for (let i = 0; i < 7; i++) flowers(k * (23 + rnd() * 4), -14 + i * 4, 3, 50)
   }
   shadow(hx - 3, hz, 23, 12)
   add('chalet', 0xffffff, hx, height(h, hx, hz), hz, 1, 1, 1, 0, hx > 0 ? -0.27 : 0.27)
-  if (h.name === 'Mirror Lake' || h.name === 'Bear Creek') {
-    const first = h.name === 'Mirror Lake',
-      x0 = first ? -37 : -30,
-      z0 = first ? 71 : 44,
-      len = first ? 104 : 40
+  if (h.name === 'Mirror Lake') {
+    const x0 = -37, z0 = 71, len = 104
     for (let i = 0; i <= len; i += 2) {
       const z = z0 - len / 2 + i,
         x = x0 + Math.sin((i / len) * Math.PI) * 3
@@ -276,7 +280,7 @@ export function landscape(scene, h) {
       items.length,
     )
     // Move nearby foliage out of the camera corridor in deep rough.
-    if (['pine', 'fir', 'shrub', 'stone'].includes(kind)) {
+    if (['pine', 'fir', 'oak', 'shrub', 'stone'].includes(kind)) {
       inst.material.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader.replace(
           '#include <project_vertex>',
