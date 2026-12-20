@@ -6,7 +6,7 @@ import { random } from './src/holes.js'
 
 test('every club uses the intended contact sound', () => {
   for (const [i, [name]] of clubs.entries()) {
-    const family = name === 'Putter' ? 'putter' : /Wood|Driver/.test(name) ? 'wood' : 'iron'
+    const family = name === 'Putter' ? 'putter' : name === 'Driver' ? 'driver' : /Wood/.test(name) ? 'wood' : 'iron'
     assert.equal(contactType(i), family, name)
   }
 })
@@ -20,7 +20,20 @@ for (const rate of [44100, 48000]) {
         data.slice(Math.round(a * rate), Math.round(b * rate)).reduce((sum, v) => sum + v * v, 0) /
           ((b - a) * rate),
       )
-    for (const type of ['wood', 'iron', 'putter']) {
+    const driver = contactSample('driver', rate, noise)
+    // Check the dominant metallic pitch after the initial broadband crack.
+    function magnitude(hz) {
+      let x = 0, y = 0
+      for (let i = Math.round(rate * 0.02); i < rate * 0.09; i++) {
+        const phase = 2 * Math.PI * hz * i / rate
+        x += driver[i] * Math.cos(phase)
+        y += driver[i] * Math.sin(phase)
+      }
+      return Math.hypot(x, y)
+    }
+    assert.ok(magnitude(4275) > 5 * magnitude(3595))
+    assert.ok(energy(driver, 0.18, 0.22) < 0.005)
+    for (const type of ['driver', 'wood', 'iron', 'putter']) {
       const data = contactSample(type, rate, noise)
       assert.equal(Math.abs(data[0]), 0)
       assert.equal(Math.abs(data.at(-1)), 0)

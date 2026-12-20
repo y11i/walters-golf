@@ -1,4 +1,5 @@
 import React from 'react'
+import { characterFor } from './characters.js'
 import { visualSwing } from './visualSwing.js'
 import { finishPose } from './followThrough.js'
 import { classicPower } from './classic.js'
@@ -21,7 +22,7 @@ import { clubs, chip, usesPuttStroke, bag, range, roughLoss, isPutt, putter, put
 import { HoleMap } from './map'
 import { shotFeedback } from './rewards.js'
 import { rewardSound, unlock, swingSound, practiceSound, finishSound, muted, toggleSound } from './audio'
-import { hats, assignHats, chooseHat } from './hatSelection'
+import { hats, assignHats, chooseHat, canWearHat } from './hatSelection'
 import { recordShot } from './records.js'
 import { contactMs, phoneContactMs, directShot } from './shotTime.js'
 import './style.css'
@@ -1188,12 +1189,34 @@ function Icon({ name }) {
         </>
       ) : name === 'pause' ? (
         <path strokeWidth="4.5" d="M8 5v14m8-14v14" />
+      ) : name === 'expand' ? (
+        <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" />
+      ) : name === 'collapse' ? (
+        <path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" />
       ) : name === 'left' || name === 'right' ? (
         <path d={name === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
       ) : (
         <path d="M6 6l12 12M18 6 6 18" />
       )}
     </svg>
+  )
+}
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  } catch {
+    msg('Fullscreen unavailable')
+  }
+}
+function FullscreenButton({ compact = false }) {
+  if (!document.fullscreenEnabled) return null
+  const active = !!document.fullscreenElement
+  const label = active ? 'Exit fullscreen' : 'Enter fullscreen'
+  return (
+    <button aria-label={label} title={label + ' (F)'} aria-pressed={active} onClick={toggleFullscreen}>
+      {compact ? <Icon name={active ? 'collapse' : 'expand'} /> : 'Fullscreen'}
+    </button>
   )
 }
 function Logo() {
@@ -1540,17 +1563,37 @@ function Setup() {
     </div>
   )
 }
-function isAli(name) {
-  return name?.trim().toLowerCase() === 'ali'
+function LoryPortrait() {
+  return (
+    <g>
+      <path fill="#e2b77b" stroke="#995d44" d="M6 27 5 12Q5 9 17 15Q24 13 31 15Q43 9 43 12L42 27Q44 41 24 43Q4 41 6 27Z" />
+      {[false, true].map(mirror => (
+        <g key={String(mirror)} transform={mirror ? 'translate(48 0) scale(-1 1)' : undefined}>
+          <path fill="#ca8762" d="M8 14L14 18 8 23Z" />
+          <path fill="#bb8046" d="M16 16L21 24 20 15ZM6 27L12 30 6 30ZM7 32L13 34 8 35Z" />
+          <path d="M12.5 24.6L21.5 25.4V28C21.5 32.5 12.5 32.5 12.5 28Z" fill="#afa062" stroke="#633f29" />
+          <ellipse cx="17" cy="28" rx="1.7" ry="2.8" fill="#30251e" />
+          <circle cx="16" cy="26.5" r="0.65" fill="white" />
+          <path d="M24 32H17V34H15V38H18V40H24Z" fill="#f5d8ac" />
+          <path stroke="#fff7e7" strokeLinecap="round" d="M17 35L2 33M17 37L3 39" />
+        </g>
+      ))}
+      <path fill="#b8675c" d="M21 33H27V35H25V36H23V35H21Z" />
+    </g>
+  )
 }
 
 function Portrait({ hat, slot, name }) {
+  const character = characterFor(name)
+  if (character === 'lory') hat = 0
   return (
     <svg className="portrait" viewBox="0 0 48 52" aria-hidden="true">
       <path fill={shirts[slot]} d="M3 52Q4 35 24 35T45 52Z" />
+      {character === 'lory' ? <LoryPortrait /> : <>
       <circle cx="24" cy="26" r="15" fill="white" stroke="#678996" />
       <path stroke="#c0d5db" strokeWidth="3" strokeLinecap="round" d="M15 27h0m4 5h0m6 3h0m6-3h0m4-5h0m-11 0h0" />
-      {isAli(name) && [false, true].map((mirror) => (
+      </>}
+      {character === 'ali' && [false, true].map((mirror) => (
         <g key={String(mirror)} transform={mirror ? 'translate(48 0) scale(-1 1)' : undefined}>
           <path fill="#aa8954" d={`M${mirror ? 21 : 27} 10C8 7 4 20 6 30S1 42 9 50L9 45Q12 50 16 49C9 37 18 35 12 24Q21 21 ${mirror ? 21 : 27} 15Z`} />
           <path fill="none" stroke="#694729" strokeOpacity="0.45" strokeWidth="2" d="M14 14Q4 20 7 32M10 27Q12 32 9 44" />
@@ -1775,26 +1818,28 @@ function Menu() {
             </p>
             <Card />
             <details className="locker">
-              <summary>Hats &amp; personal records</summary>
+              <summary>{canWearHat(players[active]) ? 'Hats & personal records' : 'Personal records'}</summary>
               <Records />
-              {multi() && <p>{players[active].name} · Pick a taken hat to swap with its owner.</p>}
-              <div className="hatPicker" role="group" aria-label="Walter’s hat">
-                {hats.map((name, i) => (
-                  <button
-                    key={name}
-                    disabled={!myTurn()}
-                    aria-pressed={players[active].hat === i}
-                    onClick={() => {
-                      if (online) return online.send('hat', { hat: i })
-                      chooseHat(players, active, i)
-                      save()
-                    }}
-                  >
-                    {name}
-                    {multi() && <small>{players.find((p) => p.hat === i)?.name || 'Available'}</small>}
-                  </button>
-                ))}
-              </div>
+              {canWearHat(players[active]) && <>
+                {multi() && <p>{players[active].name} · Pick a taken hat to swap with its owner.</p>}
+                <div className="hatPicker" role="group" aria-label="Walter’s hat">
+                  {hats.map((name, i) => (
+                    <button
+                      key={name}
+                      disabled={!myTurn()}
+                      aria-pressed={players[active].hat === i}
+                      onClick={() => {
+                        if (online) return online.send('hat', { hat: i })
+                        chooseHat(players, active, i)
+                        save()
+                      }}
+                    >
+                      {name}
+                      {multi() && <small>{players.find((p) => canWearHat(p) && p.hat === i)?.name || 'Available'}</small>}
+                    </button>
+                  ))}
+                </div>
+              </>}
             </details>
             <p>
               {isPutt(ci) ? 'The arrow points downhill. Aim a little uphill to allow for the break.' : h.hint}
@@ -2008,6 +2053,7 @@ function Opening() {
       </div>
       {(!done || next) && <PhoneInvite />}
       <div className="titleSettings">
+        <FullscreenButton />
         <button onClick={toggleSound} aria-pressed={!muted}>
           Sound {muted ? 'off' : 'on'}
         </button>
@@ -2123,6 +2169,7 @@ function TV() {
             >
               <Icon name="sound" />
             </button>
+            <FullscreenButton compact />
             <button aria-label="Pause game" title="Menu (Esc)" onClick={() => openPanel('menu')}>
               <Icon name="pause" />
             </button>
@@ -2338,7 +2385,7 @@ async function init() {
           over: n - h.par,
           reduced: reducedMotion.matches,
           hat: players[active].hat,
-          ali: isAli(players[active].name),
+          character: characterFor(players[active].name),
           shirt: shirts[active],
           ace: done && n === 1,
           preview,
@@ -2382,6 +2429,11 @@ async function init() {
     }, { passive: false })
     onkeydown = (e) => {
       unlock()
+      if (document.fullscreenEnabled && e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          !e.target.matches('input, textarea, [contenteditable]')) {
+        if (!e.repeat) toggleFullscreen()
+        return
+      }
       if (panel === 'setup') {
         if (e.key === 'Escape') cancelSetup()
         return

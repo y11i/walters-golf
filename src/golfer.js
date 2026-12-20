@@ -1,3 +1,4 @@
+import { loryHead } from './lory'
 import { blondeHair } from './hair'
 import { equipmentMaterial, texture, wardrobe } from './materials'
 import { wardrobeHats } from './hats'
@@ -15,8 +16,10 @@ export function golfer(scene, ballMaterial) {
     body.add(mesh)
     return mesh
   }
-  const head = new T.Mesh(new T.SphereGeometry(0.36, 48, 32), ballMaterial)
-  head.castShadow = true
+  const head = new T.Group()
+  const ball = new T.Mesh(new T.SphereGeometry(0.36, 48, 32), ballMaterial)
+  ball.castShadow = true
+  head.add(ball)
   body.add(head)
   const polo = part('WalterPolo'),
     legs = part('WalterLegs'),
@@ -82,7 +85,9 @@ export function golfer(scene, ballMaterial) {
     const waist = V(-1.275, 0.75 + breath * 0.5, -sweep * 0.05)
     polo.position.copy(waist).add(V(0, 0.288, 0).applyQuaternion(polo.quaternion))
     head.position.copy(polo.position).add(V(0.119, 0.598 + breath * 0.5, 0).applyQuaternion(polo.quaternion))
-    head.rotation.set(0, turn * 0.4, -0.36 + lift * 0.065 + breath)
+    // Face the ball at address and follow the shot through the finish.
+    const tilt = lory?.visible ? -0.72 + lift * 0.22 : -0.36 + lift * 0.065
+    head.rotation.set(0, turn * 0.4, tilt + breath)
     // Keep the grip outside the head on both arcs, including the high finish.
     const reach = Math.sign(theta) * T.MathUtils.smoothstep(Math.abs(theta), 0.54, 2.2)
     const hands = V(-0.761 - 0.185 * lift, 0.901 + 0.387 * lift, 0.707 * sweep + 0.32 * reach + 0.008)
@@ -134,11 +139,19 @@ export function golfer(scene, ballMaterial) {
   }
   const selectHat = wardrobeHats(head)
   const styles = new Map()
-  let hair
-  animate.hat = (index, ali) => {
-    selectHat(index)
+  let hair, lory
+  animate.hat = (index, character) => {
+    const isLory = character === 'lory'
+    if (isLory && !lory) {
+      lory = loryHead()
+      lory.rotation.y = 1.19
+      head.add(lory)
+    }
+    if (lory) lory.visible = isLory
+    ball.visible = !isLory
+    selectHat(isLory ? 0 : index)
     if (hair) hair.visible = false
-    if (!ali) return
+    if (character !== 'ali') return
     const hatted = Boolean(index)
     if (!styles.has(hatted)) {
       const style = blondeHair(hatted)

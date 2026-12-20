@@ -129,8 +129,27 @@ function playSample(type, when, volume, pitch) {
       type === 'cup'
         ? cupSample(ctx.sampleRate, noise.getChannelData(0))
         : contactSample(type, ctx.sampleRate, noise.getChannelData(0))
-    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
-    buffer.copyToChannel(samples, 0)
+    const channels = type === 'driver' ? 2 : 1
+    const buffer = ctx.createBuffer(channels, samples.length, ctx.sampleRate)
+    for (let side = 0; side < channels; side++) {
+      buffer.copyToChannel(samples, side)
+      if (type === 'driver') {
+        // Bake scattered, progressively softer reflections into the cached strike.
+        const data = buffer.getChannelData(side)
+        for (let tap = 0; tap < 80; tap++) {
+          const delay = 0.015 + tap * 0.004 + Math.random() * 0.004
+          const offset = Math.round(delay * ctx.sampleRate)
+          const level = (tap % 2 ? -1 : 1) * 0.056 * Math.exp(-delay / 0.122)
+          // Soften the treble on the return so the initial crack stays distinct.
+          let reflected = 0
+          const damping = 1 - Math.exp(-2 * Math.PI * 1900 / ctx.sampleRate)
+          for (let i = offset; i < data.length; i++) {
+            reflected += damping * (samples[i - offset] - reflected)
+            data[i] += reflected * level
+          }
+        }
+      }
+    }
     contacts.set(type, buffer)
   }
   const source = ctx.createBufferSource(),
@@ -141,6 +160,49 @@ function playSample(type, when, volume, pitch) {
   source.connect(gain).connect(master)
   source.start(when)
 }
+// Two short passes leave the apex quiet, even on long carries.
+function flightSound(shot, start, strength, iron) {
+  const end = Math.min(shot.impacts[0]?.index ?? shot.rollAt, shot.treeHit?.index ?? Infinity)
+  const duration = eventTime(shot, end) / 1000
+  if (duration < 0.35) return
+  const level = strength * Math.min(1, duration / 1.6)
+  function pass(t, length, pitch, q, volume, side) {
+    const source = ctx.createBufferSource()
+    source.buffer = noise
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = q
+    const pan = ctx.createStereoPanner()
+    const gain = ctx.createGain()
+    source.connect(filter).connect(pan).connect(gain).connect(master)
+    // A quick pitch drop as the ball passes, then a much softer trailing edge.
+    for (const [u, ratio, amplitude, position] of [
+      [0, 0.65, 0, -1],
+      [0.19, 1.32, 0.52, -0.65],
+      [0.34, 1, 1, 0],
+      [0.51, 0.57, 0.8, 0.6],
+      [0.74, 0.35, 0.31, 0.9],
+      [1, 0.23, 0, 1],
+    ]) {
+      const at = t + length * u
+      filter.frequency.linearRampToValueAtTime(pitch * ratio, at)
+      pan.pan.linearRampToValueAtTime(side * position, at)
+      gain.gain.linearRampToValueAtTime(level * volume * amplitude, at)
+    }
+    source.start(t, Math.random() * (noise.duration - length))
+    source.stop(t + length)
+  }
+  // Offset the bright "sh" and lower rush so the sound opens up after the strike.
+  const launch = Math.min(1.04, duration * 0.54)
+  pass(start + 0.09, launch * 0.86, 2950, 1.35, 0.34, 0.85)
+  pass(start + 0.14, launch, 940, 1.1, iron ? 0.58 : 0.72, 0.65)
+  if (iron) pass(start + 0.12, launch, 2030, 13, 0.28, 0.48)
+  if (duration > 1.1) {
+    const descent = Math.min(0.45, duration * 0.25)
+    pass(start + duration - descent, descent, 1100, 1.2, 0.25, -0.4)
+  }
+}
+
 export function swingSound(ci, p, shot, windup = contactMs) {
   if (!ctx || muted) return
   quietUntil = ctx.currentTime + 1 + (shot?.duration || shot?.dur || 0) / 1000
@@ -159,9 +221,10 @@ export function swingSound(ci, p, shot, windup = contactMs) {
   if (!shot) return
   const impact = Math.max(0, windup - (performance.now() - shot.t)) / 1000
   const contactAt = ctx.currentTime + impact
-  const volume = putt ? 0.64 : type === 'wood' ? 0.9 : 0.86
-  const pitch = (putt ? 0.94 : ci === 0 ? 0.96 : ci >= 9 ? 1.1 : 1) * (0.9 + 0.1 * strength)
+  const volume = putt ? 0.64 : type === 'driver' ? 0.96 : type === 'wood' ? 0.9 : 0.86
+  const pitch = (putt ? 0.94 : ci >= 9 ? 1.1 : 1) * (0.9 + 0.1 * strength)
   playSample(type, contactAt, volume * (0.31 + 0.69 * strength), pitch)
+  if (ci < 9) flightSound(shot, contactAt, strength, type === 'iron')
   // Short, pitched clicks with a brighter overtone every 50 yards.
   for (const { at, hz, accent, rolling } of distanceTicks(shot)) {
     const wait = impact + at / 1000

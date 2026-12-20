@@ -1,6 +1,6 @@
 import { isPutt } from './clubs.js'
 
-export const contactType = (ci) => (isPutt(ci) ? 'putter' : ci < 3 ? 'wood' : 'iron')
+export const contactType = (ci) => (isPutt(ci) ? 'putter' : ci === 0 ? 'driver' : ci < 3 ? 'wood' : 'iron')
 
 const tau = 2 * Math.PI
 // Short, independently damped resonances. The low body relaxes in pitch as
@@ -11,9 +11,14 @@ function mode(t, hz, decay, bend = 0) {
 }
 
 export function contactSample(type, rate, noise) {
-  const wood = type === 'wood',
+  const driver = type === 'driver',
+    wood = driver || type === 'wood',
     iron = type === 'iron'
-  const sample = new Float32Array(Math.ceil((wood ? 0.42 : iron ? 0.31 : 0.2) * rate))
+  const sample = new Float32Array(Math.ceil((driver ? 0.88 : wood ? 0.42 : iron ? 0.31 : 0.2) * rate))
+  // A narrow band of noisy resonance keeps the face from sounding like a bell.
+  const radius = Math.exp(-Math.PI * 360 / rate)
+  const feedback = 2 * radius * Math.cos(tau * 4235 / rate)
+  let face1 = 0, face2 = 0
   let low = 0,
     high = 0
   for (let i = 0; i < sample.length; i++) {
@@ -24,7 +29,25 @@ export function contactSample(type, rate, noise) {
     high += (noise[i] - high) * (1 - Math.exp((-tau * center * 2.35) / rate))
     const air = high - low
     let value
-    if (wood) {
+    if (driver) {
+      const ring = feedback * face1 - radius * radius * face2 + (1 - radius) * noise[i]
+      face2 = face1
+      face1 = ring
+      const snap = air * (2.45 * Math.exp(-t / 0.004) + 0.65 * Math.exp(-t / 0.018))
+      const body =
+        0.49 * mode(t, 158, 0.016, 1.1) +
+        0.55 * mode(t, 415, 0.012, 0.58) +
+        0.36 * mode(t, 1035, 0.009, 0.29)
+      const face =
+        4.8 * ring * Math.exp(-t / 0.029) +
+        0.21 * mode(t, 3480, 0.013, 0.04) +
+        0.26 * mode(t, 4020, 0.021, 0.012) +
+        0.25 * mode(t, 4275, 0.044, 0.01) +
+        0.29 * mode(t, 4430, 0.024) +
+        0.23 * mode(t, 6280, 0.017) +
+        0.15 * mode(t, 8585, 0.015)
+      value = snap + body + face
+    } else if (wood) {
       // A quick crack, then a single subdued metallic ring.
       value =
         1.65 * air * Math.exp(-t / 0.009) +
